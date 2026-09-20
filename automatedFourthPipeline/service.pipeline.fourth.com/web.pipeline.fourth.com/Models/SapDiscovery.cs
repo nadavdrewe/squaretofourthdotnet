@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 
 namespace web.pipeline.fourth.com.Models;
 
@@ -23,6 +24,23 @@ public sealed class SapDiscovery
 public record SapRevision(int Revision, string Actor, string Status, DateTimeOffset At, string Json);
 public record SapAnswerChange(string FieldId, string Label, string Before, string After);
 public record SapEditor(SapDiscovery Document, int Step, IReadOnlyList<SapRevision> History = null);
+public record SapAccessCode(string Code, string Note, string CreatedBy, DateTimeOffset CreatedUtc, DateTimeOffset? RedeemedUtc, string DiscoveryId);
+public record SapAdminViewModel(IReadOnlyList<SapDiscovery> Workspaces, IReadOnlyList<SapAccessCode> AccessCodes);
+
+public static class SapAccessCodeRules
+{
+    public const int Length = 6;
+    const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+    public static string Normalize(string value) => (value ?? "").Trim().ToUpperInvariant();
+    public static bool IsValid(string value)
+    {
+        var code = Normalize(value);
+        return code.Length == Length && code.All(character => character is >= 'A' and <= 'Z');
+    }
+    public static string Generate() => new(Enumerable.Range(0, Length)
+        .Select(_ => Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)]).ToArray());
+}
 
 // Stable identifiers and applicability rules are shared by the UI, validation and exports.
 public static class SapDiscoverySchema

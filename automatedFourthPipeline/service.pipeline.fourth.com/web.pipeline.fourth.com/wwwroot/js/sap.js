@@ -5,7 +5,10 @@ document.querySelectorAll('[data-password-toggle]').forEach(button => button.add
     const reveal = input.type === 'password';
     input.type = reveal ? 'text' : 'password';
     button.textContent = reveal ? 'Hide' : 'Show';
-    button.setAttribute('aria-label', `${reveal ? 'Hide' : 'Show'} ${input.id === 'code' ? 'private access code' : 'password'}`);
+    button.setAttribute('aria-label', `${reveal ? 'Hide' : 'Show'} ${input.id === 'code' ? 'private resume code' : 'password'}`);
+}));
+document.querySelectorAll('[data-access-code]').forEach(input => input.addEventListener('input', () => {
+    input.value = input.value.replace(/[^a-z]/gi, '').toUpperCase().slice(0, 6);
 }));
 document.querySelectorAll('[data-copy-target]').forEach(button => button.addEventListener('click', async () => {
     const source = document.getElementById(button.dataset.copyTarget);
@@ -34,7 +37,8 @@ document.querySelectorAll('[data-copy-target]').forEach(button => button.addEven
             temporary.remove();
         }
         button.textContent = 'Copied';
-        if (status) status.textContent = `${source.id === 'private-access-code' ? 'Private access code' : 'Project reference'} copied.`;
+        const label = source.id === 'private-access-code' ? 'Private resume code' : source.id === 'generated-access-code' ? 'Access code' : 'Project reference';
+        if (status) status.textContent = `${label} copied.`;
         window.setTimeout(() => { button.textContent = 'Copy'; }, 1800);
     } catch {
         if (status) status.textContent = 'Copy was blocked by the browser. Select the value manually.';
@@ -48,7 +52,7 @@ document.querySelectorAll('[data-download-access]').forEach(button => button.add
         'Square to SAP requirements workspace',
         `Company: ${button.dataset.company || ''}`,
         `Project reference: ${reference}`,
-        `Private access code: ${code}`,
+        `Private resume code: ${code}`,
         `Resume at: ${window.location.origin}/sap/requirements`,
         '',
         'Keep both values private. Together they allow access to all saved answers and exports.'

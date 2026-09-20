@@ -1,6 +1,9 @@
 #requires -Version 7.0
 param(
     [string]$BaseUrl = 'https://squaresap.store',
+    [Parameter(Mandatory)]
+    [ValidatePattern('^[A-Za-z]{6}$')]
+    [string]$AccessCode,
     [switch]$RequireModel
 )
 $ErrorActionPreference = 'Stop'
@@ -18,8 +21,19 @@ $isolated = Fetch '/Onboarding'
 $isolatedPath = $isolated.BaseResponse.RequestMessage.RequestUri.AbsolutePath
 Assert ($isolatedPath -eq '/sap' -and $isolated.Content.Contains('Turn every sale into')) 'SAP hostname redirects shared portal routes to the SAP entry point'
 $start = Fetch '/sap/requirements'
+Assert ($start.Content.Contains('name="accessCode"') -and $start.Content.Contains('Six-letter access code')) 'Workspace creation requires an issued access code'
+$missingCode = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/requirements') -Method Post -WebSession $session -Body @{
+    __RequestVerificationToken = (Token $start); company = 'BLOCKED TEST'; contact = 'Integration test'; email = 'integration-test@example.invalid'
+}
+Assert ($missingCode.Content.Contains('valid six-letter access code') -and -not $missingCode.Content.Contains('project-reference')) 'Workspace creation rejects a missing access code'
+$invalidStart = Fetch '/sap/requirements'
+$invalidCode = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/requirements') -Method Post -WebSession $session -Body @{
+    __RequestVerificationToken = (Token $invalidStart); accessCode = 'AAAAAA'; company = 'BLOCKED TEST'; contact = 'Integration test'; email = 'integration-test@example.invalid'
+}
+Assert ($invalidCode.Content.Contains('invalid or has already been used') -and -not $invalidCode.Content.Contains('project-reference')) 'Workspace creation rejects an unissued access code'
+$start = Fetch '/sap/requirements'
 $created = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/requirements') -Method Post -WebSession $session -Body @{
-    __RequestVerificationToken = (Token $start); company = 'DEPLOYMENT TEST SAP 20260917'; contact = 'Integration test'; email = 'integration-test@example.invalid'
+    __RequestVerificationToken = (Token $start); accessCode = $AccessCode.ToUpperInvariant(); company = 'DEPLOYMENT TEST SAP 20260920'; contact = 'Integration test'; email = 'integration-test@example.invalid'
 }
 $idMatch = [regex]::Match($created.Content, '<code\s+id="project-reference">([A-Fa-f0-9]+)</code>')
 $secretMatch = [regex]::Match($created.Content, '<code\s+id="private-access-code">([A-Fa-f0-9]+)</code>')
@@ -27,6 +41,12 @@ Assert ($idMatch.Success -and $secretMatch.Success) 'Workspace created with priv
 $id = $idMatch.Groups[1].Value
 $secret = $secretMatch.Groups[1].Value
 Write-Output "TEST_DOCUMENT=$id"
+$reuseSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$reuseStart = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/requirements') -WebSession $reuseSession -TimeoutSec 30
+$reusedCode = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/requirements') -Method Post -WebSession $reuseSession -Body @{
+    __RequestVerificationToken = (Token $reuseStart); accessCode = $AccessCode.ToLowerInvariant(); company = 'BLOCKED REUSE TEST'; contact = 'Integration test'; email = 'integration-test@example.invalid'
+}
+Assert ($reusedCode.Content.Contains('invalid or has already been used') -and -not $reusedCode.Content.Contains('project-reference')) 'Access codes are case-insensitive and single-use'
 $prefix = '/sap/requirements/' + $id
 $anonymous = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + $prefix + '/export/json') -SkipHttpErrorCheck -MaximumRedirection 5
 Assert (-not $anonymous.Content.Contains('integration-test@example.invalid')) 'Anonymous requests cannot export another project'

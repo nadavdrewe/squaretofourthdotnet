@@ -36,14 +36,25 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
     [AllowAnonymous, HttpGet("requirements")]
     public IActionResult Start() => View();
     [AllowAnonymous, HttpPost("requirements"), ValidateAntiForgeryToken, EnableRateLimiting("public-onboarding")]
-    public async Task<IActionResult> Create(string company, string contact, string email)
+    public async Task<IActionResult> Create(string company, string contact, string email, string accessCode)
     {
+        ViewData["Company"] = company;
+        ViewData["Contact"] = contact;
+        ViewData["Email"] = email;
+        ViewData["AccessCode"] = SapAccessCodeRules.Normalize(accessCode);
         if (string.IsNullOrWhiteSpace(company) || company.Length > 200 || string.IsNullOrWhiteSpace(contact) || contact.Length > 200 ||
             string.IsNullOrWhiteSpace(email) || email.Length > 254 || !new EmailAddressAttribute().IsValid(email))
-        { ModelState.AddModelError("", "Enter a company, contact name and valid email address."); return View("Start"); }
+            ModelState.AddModelError("", "Enter a company, contact name and valid email address.");
+        if (!SapAccessCodeRules.IsValid(accessCode))
+            ModelState.AddModelError("", "Enter the valid six-letter access code issued by the integration team.");
+        if (!ModelState.IsValid) return View("Start");
         var d = new SapDiscovery { Company = company.Trim(), Contact = contact.Trim(), Email = email.Trim() };
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        await store.Create(d, Hash(secret));
+        if (!await store.Create(d, Hash(secret), accessCode))
+        {
+            ModelState.AddModelError("", "That six-letter access code is invalid or has already been used.");
+            return View("Start");
+        }
         Grant(d.Id);
         ViewData["ResumeCode"] = secret;
         return View("Created", d);
@@ -144,7 +155,18 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
         ViewData["SapAssistantModel"] = assistant.Model;
         ViewData["SapAssistantPromptVersion"] = assistant.PromptVersion;
         ViewData["SapAssistantDailyLimit"] = assistant.DailyWorkspaceRequestLimit;
-        return View(await store.List());
+        return View(new SapAdminViewModel(await store.List(), await store.ListAccessCodes()));
+    }
+    [Authorize(Roles = "Administrator"), HttpPost("admin/access-codes"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> GenerateAccessCode(string note)
+    {
+        if ((note ?? "").Length > 200)
+        {
+            TempData["AccessCodeError"] = "The client note must be 200 characters or fewer.";
+            return RedirectToAction(nameof(Admin));
+        }
+        TempData["GeneratedAccessCode"] = await store.GenerateAccessCode(User.Identity?.Name, note);
+        return RedirectToAction(nameof(Admin));
     }
     [AllowAnonymous, HttpPost("requirements/{id}/{step:int}/assistant"), ValidateAntiForgeryToken, EnableRateLimiting("sap-assistant"), RequestSizeLimit(65536)]
     public async Task<IActionResult> Assistant(string id, int step, [FromBody] SapAssistantRequest request, CancellationToken cancellationToken)

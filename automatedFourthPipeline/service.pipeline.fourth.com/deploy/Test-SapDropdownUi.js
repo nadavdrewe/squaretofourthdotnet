@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 
 const baseUrl = process.env.SAP_BASE_URL || 'https://squaresap.store';
+const accessCode = process.env.SAP_ACCESS_CODE;
+if (!/^[A-Za-z]{6}$/.test(accessCode || '')) throw new Error('Set SAP_ACCESS_CODE to an unused six-letter invitation code.');
 const artifacts = path.resolve(__dirname, '..', '.artifacts', 'sap-dropdown-ui');
 fs.mkdirSync(artifacts, { recursive: true });
 
@@ -20,6 +22,7 @@ function assert(condition, message) {
     const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
     const page = await context.newPage();
     await page.goto(`${baseUrl}/sap/requirements`, { waitUntil: 'networkidle' });
+    await page.getByLabel('Six-letter access code').fill(accessCode);
     await page.getByLabel('Company / brand').fill('DROPDOWN UI TEST');
     await page.getByLabel('Your name').fill('Automated UI verification');
     await page.getByLabel('Work email').fill('ui-test@example.invalid');

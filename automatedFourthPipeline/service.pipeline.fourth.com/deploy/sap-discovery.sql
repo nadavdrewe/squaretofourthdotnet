@@ -25,4 +25,19 @@ BEGIN
         CONSTRAINT CK_SapDiscoveryRevisions_Json CHECK (ISJSON(DocumentJson)=1)
     );
 END;
+IF OBJECT_ID(N'dbo.SapAccessCodes', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SapAccessCodes (
+        Code char(6) NOT NULL CONSTRAINT PK_SapAccessCodes PRIMARY KEY,
+        Note nvarchar(200) NULL,
+        CreatedBy nvarchar(200) NOT NULL,
+        CreatedUtc datetime2 NOT NULL CONSTRAINT DF_SapAccessCodes_CreatedUtc DEFAULT SYSUTCDATETIME(),
+        RedeemedUtc datetime2 NULL,
+        DiscoveryId varchar(32) NULL,
+        CONSTRAINT CK_SapAccessCodes_Code CHECK (LEN(Code) = 6 AND Code NOT LIKE '%[^A-Z]%'),
+        CONSTRAINT FK_SapAccessCodes_Discovery FOREIGN KEY (DiscoveryId) REFERENCES dbo.SapDiscoveryDocuments(Id)
+    );
+    CREATE UNIQUE INDEX UX_SapAccessCodes_DiscoveryId ON dbo.SapAccessCodes(DiscoveryId) WHERE DiscoveryId IS NOT NULL;
+    CREATE INDEX IX_SapAccessCodes_CreatedUtc ON dbo.SapAccessCodes(CreatedUtc DESC);
+END;
 COMMIT;

@@ -1,13 +1,39 @@
-@{ Layout = "_SapLayout"; ViewData["Title"] = "Customer requirements"; ViewData["BodyClass"] = "sap-onboarding-page"; }
-<div class="page-intro onboarding-intro"><div><p class="eyebrow">Your integration workspace</p><h1>Let's get the<br />requirements right.</h1><p class="lead">Start a private questionnaire or pick up where your team left off. Your progress is saved on our server when you choose Save.</p></div><ul aria-label="Workspace features"><li><strong>06</strong><span>guided sections</span></li><li><strong>Private</strong><span>saved workspace</span></li><li><strong>PDF</strong><span>review handover</span></li></ul></div>
+@{
+    Layout = "_SapLayout";
+    ViewData["Title"] = "Customer requirements";
+    ViewData["BodyClass"] = "sap-onboarding-page";
+    var company = ViewData["Company"]?.ToString() ?? "";
+    var contact = ViewData["Contact"]?.ToString() ?? "";
+    var email = ViewData["Email"]?.ToString() ?? "";
+    var accessCode = ViewData["AccessCode"]?.ToString() ?? "";
+}
+<div class="page-intro onboarding-intro">
+    <div><p class="eyebrow">Your integration workspace</p><h1>Let's get the<br />requirements right.</h1><p class="lead">Start a private questionnaire with your issued access code, or pick up where your team left off. Your progress is saved on our server when you choose Save.</p></div>
+    <ul aria-label="Workspace features"><li><strong>06</strong><span>guided sections</span></li><li><strong>Private</strong><span>saved workspace</span></li><li><strong>PDF</strong><span>review handover</span></li></ul>
+</div>
 <div asp-validation-summary="All" class="validation" role="alert"></div>
-<div class="start-grid"><section class="panel onboarding-card"><div class="card-heading"><span class="card-number">01</span><div><span class="eyebrow">New project</span><h2>Create your workspace</h2><p>Set up the private brief your business, SAP and finance owners can complete together.</p></div></div><form action="/sap/requirements" method="post">@Html.AntiForgeryToken()
-<label for="company">Company / brand</label><input id="company" name="company" maxlength="200" required autocomplete="organization" />
-<label for="contact">Your name</label><input id="contact" name="contact" maxlength="200" required autocomplete="name" />
-<label for="email">Work email</label><input id="email" name="email" type="email" maxlength="254" required autocomplete="email" />
-<p class="quiet">Used to identify your submission and follow up on requirements. No Square or SAP credentials are needed here.</p><button class="btn primary">Create requirements workspace <span aria-hidden="true">&rarr;</span></button></form></section>
-<section class="panel resume onboarding-card"><div class="card-heading"><span class="card-number">02</span><div><span class="eyebrow">Already started?</span><h2>Continue your requirements</h2><p>Use the two private values issued when the workspace was created.</p></div></div><form action="/sap/resume" method="post">@Html.AntiForgeryToken()
-<label for="reference">Project reference</label><input id="reference" name="reference" maxlength="32" required autocomplete="off" />
-<label for="code">Private access code</label><div class="password-control"><input id="code" name="code" type="password" maxlength="48" required autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" data-password-toggle="code" aria-label="Show private access code">Show</button></div>
-<p class="quiet">Share these values only with your project team: together they allow access to all answers and exports.</p><button class="btn secondary">Resume workspace <span aria-hidden="true">&rarr;</span></button></form></section></div>
-<section class="onboarding-note"><div><span class="onboarding-note-mark">i</span><div><strong>Bring decisions, not credentials.</strong><p>You will need SAP product and release details, process owners, Square location scope, finance rules and mapping evidence. Never enter passwords, tokens or customer personal data.</p></div></div><a href="/sap#decision-model">See the six decision areas &rarr;</a></section>
+<div class="start-grid">
+    <section class="panel onboarding-card">
+        <div class="card-heading"><span class="card-number">01</span><div><span class="eyebrow">New project</span><h2>Create your workspace</h2><p>Use the one-time code supplied by the integration team to open a private brief.</p></div></div>
+        <form action="/sap/requirements" method="post">@Html.AntiForgeryToken()
+            <label for="accessCode">Six-letter access code</label>
+            <input id="accessCode" name="accessCode" value="@accessCode" minlength="6" maxlength="6" pattern="[A-Za-z]{6}" required autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" data-access-code aria-describedby="access-code-help" />
+            <p id="access-code-help" class="quiet access-code-help">Issued for one workspace and used once. Letters only.</p>
+            <label for="company">Company / brand</label><input id="company" name="company" value="@company" maxlength="200" required autocomplete="organization" />
+            <label for="contact">Your name</label><input id="contact" name="contact" value="@contact" maxlength="200" required autocomplete="name" />
+            <label for="email">Work email</label><input id="email" name="email" value="@email" type="email" maxlength="254" required autocomplete="email" />
+            <p class="quiet">Used to identify your submission and follow up on requirements. No Square or SAP credentials are needed here.</p>
+            <button class="btn primary">Create requirements workspace <span aria-hidden="true">&rarr;</span></button>
+        </form>
+    </section>
+    <section class="panel resume onboarding-card">
+        <div class="card-heading"><span class="card-number">02</span><div><span class="eyebrow">Already started?</span><h2>Continue your requirements</h2><p>Use the two private values issued when the workspace was created.</p></div></div>
+        <form action="/sap/resume" method="post">@Html.AntiForgeryToken()
+            <label for="reference">Project reference</label><input id="reference" name="reference" maxlength="32" required autocomplete="off" />
+            <label for="code">Private resume code</label><div class="password-control"><input id="code" name="code" type="password" maxlength="48" required autocomplete="off" autocapitalize="characters" spellcheck="false" /><button type="button" data-password-toggle="code" aria-label="Show private resume code">Show</button></div>
+            <p class="quiet">Share these values only with your project team: together they allow access to all answers and exports.</p>
+            <button class="btn secondary">Resume workspace <span aria-hidden="true">&rarr;</span></button>
+        </form>
+    </section>
+</div>
+<section class="onboarding-note"><div><span class="onboarding-note-mark">i</span><div><strong>Bring decisions and an invitation, not credentials.</strong><p>Ask the integration team for a six-letter access code. You will also need your Square operations owner, SAP owner and finance lead. Never enter passwords, tokens or customer personal data.</p></div></div><a href="/sap#decision-model">See the six decision areas &rarr;</a></section>

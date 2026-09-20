@@ -17,8 +17,8 @@ production SAP posting. Exported answers are design inputs, not executable confi
 
 ## Customer workflow
 
-1. Create a workspace with company, contact name and email.
-2. Retain the reference and private access code shown once. Treat the code as a password.
+1. Enter the one-time six-letter access code issued by the integration team, then create a workspace with company, contact name and email.
+2. Retain the reference and private resume code shown once. Treat the resume code as a password. The six-letter invitation cannot be reused.
 3. Complete SAP landscape, sales processing, inventory, reporting, finance, and mapping/acceptance sections.
 4. Save drafts as needed. Resume on another browser using the reference and code.
 5. Review validation messages, confirm the answers, and submit for operator review.
@@ -31,7 +31,9 @@ or secrets in answers or evidence fields.
 ## Administrator workflow
 
 Sign in with an existing platform Administrator account at /Access/Login, then
-open /sap/admin. Open a submission to inspect answers, outstanding decisions and
+open /sap/admin. Generate one six-letter invitation for each approved client and
+send it through an appropriate private channel. The admin table shows whether a code
+is still available or which workspace redeemed it. Open a submission to inspect answers, outstanding decisions and
 revision history. Export CSV or JSON for implementation planning. Approval requires
 a submitted, complete record without unresolved decisions/actions. Reopen to amend.
 Approval is a requirements-review state; it does not deploy a connector or constitute
@@ -39,8 +41,10 @@ customer identity verification.
 
 ## Persistence and deployment
 
-The existing application database holds dbo.SapDiscoveryDocuments and
-dbo.SapDiscoveryRevisions. Resume secrets are stored as hashes. Every saved revision
+The existing application database holds dbo.SapDiscoveryDocuments,
+dbo.SapDiscoveryRevisions and dbo.SapAccessCodes. Workspace creation and invitation
+redemption occur in one serializable SQL transaction, so one code cannot create two
+workspaces even under concurrent requests. Resume secrets are stored as hashes. Every saved revision
 has an answer snapshot; optimistic concurrency rejects stale edits. Access cookies
 use existing ASP.NET Data Protection. Preserve its keys and production configuration.
 

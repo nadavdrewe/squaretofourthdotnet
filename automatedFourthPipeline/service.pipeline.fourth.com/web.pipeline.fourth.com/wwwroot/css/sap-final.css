@@ -375,6 +375,18 @@ textarea {
     display: block;
 }
 
+[data-access-code] {
+    max-width: 210px;
+    color: #075c82;
+    font: 700 1.25rem 'Space Grotesk', sans-serif;
+    letter-spacing: .24em;
+    text-transform: uppercase;
+}
+
+.access-code-help {
+    margin: 6px 0 2px;
+}
+
 .admin-intro {
     padding-bottom: 32px;
 }
@@ -409,6 +421,151 @@ textarea {
 .admin-table-panel {
     padding: 0;
     overflow: hidden;
+}
+
+.access-code-admin {
+    margin-bottom: 24px;
+    padding: 0;
+    overflow: hidden;
+}
+
+.access-code-intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(360px, .75fr);
+    gap: 45px;
+    align-items: end;
+    padding: 27px;
+}
+
+.access-code-intro h2,
+.access-code-intro p {
+    margin-top: 0;
+}
+
+.access-code-intro h2 {
+    margin-bottom: 8px;
+    font-size: 1.55rem;
+}
+
+.access-code-intro > div > p:last-child {
+    max-width: 680px;
+    margin-bottom: 0;
+    font-size: .82rem;
+}
+
+.access-code-form label {
+    margin: 0 0 7px;
+    color: #56717c;
+    font-size: .68rem;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.access-code-form label span {
+    color: var(--muted);
+    font-weight: 400;
+    text-transform: none;
+}
+
+.access-code-form > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 9px;
+}
+
+.access-code-form .btn {
+    min-height: 48px;
+}
+
+.generated-access-code {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 20px 27px;
+    border-top: 1px solid #b9ded1;
+    border-bottom: 1px solid #b9ded1;
+    background: #e9f7f1;
+}
+
+.generated-access-code > div {
+    display: grid;
+    gap: 2px;
+}
+
+.generated-access-code span {
+    color: #41685b;
+    font-size: .65rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.generated-access-code code,
+.access-code-table td:first-child code {
+    color: #096b51;
+    font: 700 1.25rem 'Space Grotesk', sans-serif;
+    letter-spacing: .18em;
+}
+
+.generated-access-code .copy-button {
+    min-height: 38px;
+    padding: 7px 13px;
+    border: 1px solid #9ecaba;
+    border-radius: 7px;
+    background: #fff;
+    color: #155f4b;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.generated-access-code .copy-status {
+    margin: 0 0 0 auto;
+    font-size: .72rem;
+}
+
+.access-code-scroll {
+    border-top: 1px solid var(--line);
+}
+
+.access-code-table {
+    min-width: 760px;
+}
+
+.access-code-table th,
+.access-code-table td {
+    padding: 14px 27px;
+    font-size: .76rem;
+}
+
+.access-code-table th {
+    color: #607984;
+    background: #f6f9f9;
+    font-size: .65rem;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+
+.access-code-table td small,
+.access-code-table time,
+.access-code-table time small {
+    display: block;
+}
+
+.access-code-table td small,
+.access-code-table time small {
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: .65rem;
+}
+
+.status-badge.available {
+    background: #dff2ea;
+    color: #17634e;
+}
+
+.status-badge.redeemed {
+    background: #eef1f2;
+    color: #65757b;
 }
 
 .admin-filters {
@@ -675,6 +832,11 @@ textarea {
         grid-column: 1 / -1;
         margin: 0;
     }
+
+    .access-code-intro {
+        grid-template-columns: 1fr;
+        gap: 20px;
+    }
 }
 
 @media (max-width: 760px) {
@@ -736,6 +898,21 @@ textarea {
         padding: 16px 20px;
     }
 
+    .access-code-intro {
+        padding: 22px 20px;
+    }
+
+    .generated-access-code {
+        align-items: flex-start;
+        flex-wrap: wrap;
+        padding: 18px 20px;
+    }
+
+    .generated-access-code .copy-status {
+        width: 100%;
+        margin-left: 0;
+    }
+
     .sticky-actions .primary {
         grid-column: 1 / -1;
     }
@@ -784,6 +961,14 @@ textarea {
 
     .onboarding-card form > .btn,
     .created-actions .btn {
+        width: 100%;
+    }
+
+    .access-code-form > div {
+        grid-template-columns: 1fr;
+    }
+
+    .access-code-form .btn {
         width: 100%;
     }
 

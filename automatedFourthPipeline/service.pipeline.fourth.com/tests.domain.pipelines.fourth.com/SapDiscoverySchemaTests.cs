@@ -7,6 +7,20 @@ namespace tests.domain.pipelines.fourth.com;
 public sealed class SapDiscoverySchemaTests
 {
     [Test]
+    public void AccessCodesAreSixUppercaseLettersAndNormalizeCustomerInput()
+    {
+        var generated = Enumerable.Range(0, 100).Select(_ => SapAccessCodeRules.Generate()).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(generated, Has.All.Matches<string>(code => code.Length == 6 && code.All(char.IsAsciiLetterUpper)));
+            Assert.That(generated.Distinct().Count(), Is.GreaterThan(95));
+            Assert.That(SapAccessCodeRules.Normalize(" abcdEf "), Is.EqualTo("ABCDEF"));
+            Assert.That(SapAccessCodeRules.IsValid("abcdef"), Is.True);
+            Assert.That(SapAccessCodeRules.IsValid("ABCDE1"), Is.False);
+            Assert.That(SapAccessCodeRules.IsValid("ABCDE"), Is.False);
+        });
+    }
+    [Test]
     public void OnlyRelevantFollowUpQuestionsApply()
     {
         var d = new SapDiscovery();
