@@ -45,6 +45,32 @@ public sealed class SapDiscoverySchemaTests
     }
 
     [Test]
+    public void ReopeningReturnsToTheFirstIncompleteSection()
+    {
+        var d = new SapDiscovery();
+        Assert.That(SapDiscoverySchema.FirstIncompleteStep(d), Is.Zero);
+        foreach (var question in SapDiscoverySchema.Phases[0].Questions)
+            d.Answers[question.Id] = question.Options?.FirstOrDefault() ?? (question.Id.EndsWith(".actions") ? "None" : "Confirmed");
+        Assert.That(SapDiscoverySchema.FirstIncompleteStep(d), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void RevisionChangesUseQuestionLabelsAndIncludeClearedAnswers()
+    {
+        var previous = new SapDiscovery();
+        previous.Answers["sap.release"] = "S/4HANA 2022";
+        previous.Answers["sap.modules"] = "FI, MM";
+        var current = new SapDiscovery();
+        current.Answers["sap.release"] = "S/4HANA 2023 FPS02";
+        current.Answers["sap.deployment"] = "Private Cloud";
+        var changes = SapDiscoverySchema.Changes(current, previous);
+        Assert.That(changes, Has.Count.EqualTo(3));
+        Assert.That(changes.Single(change => change.FieldId == "sap.release").Label, Is.EqualTo("Exact SAP release and support level"));
+        Assert.That(changes.Single(change => change.FieldId == "sap.modules").After, Is.Empty);
+        Assert.That(changes.Single(change => change.FieldId == "sap.deployment").Before, Is.Empty);
+    }
+
+    [Test]
     [Platform("Win")]
     public void PdfExportPaginatesLongAnswersAndProducesAReadableDocument()
     {
@@ -79,7 +105,7 @@ public sealed class SapDiscoverySchemaTests
     [Test]
     public void QuestionGroupsCoverEveryFieldExactlyOnce()
     {
-        Assert.That(SapDiscoverySchema.Version, Is.EqualTo(3));
+        Assert.That(SapDiscoverySchema.Version, Is.EqualTo(5));
         foreach (var phase in SapDiscoverySchema.Phases)
         {
             var grouped = SapDiscoverySchema.GroupsFor(phase).SelectMany(group => group.FieldIds).ToArray();
@@ -104,6 +130,34 @@ public sealed class SapDiscoverySchemaTests
         Assert.That(SapDiscoverySchema.Validate(d, false), Is.Empty, "Drafts may contain decisions still being reconciled.");
         Assert.That(SapDiscoverySchema.Validate(d, true), Has.Some.Contains("conflicts"));
     }
+
+    [Test]
+    public void RealTimePostingRejectsFileCapture()
+    {
+        var d = new SapDiscovery();
+        d.Answers["posting.frequency"] = "Real-time";
+        d.Answers["posting.capture"] = "Approved file handoff";
+        Assert.That(SapDiscoverySchema.Validate(d, true), Has.Some.Contains("Real-time posting conflicts"));
+    }
+
+    [Test]
+    public void SquareInventoryOwnershipRejectsAuthoritativeSapPublishing()
+    {
+        var d = new SapDiscovery();
+        d.Answers["inventory.owner"] = "Square";
+        d.Answers["inventory.direction"] = "SAP to Square";
+        Assert.That(SapDiscoverySchema.Validate(d, true), Has.Some.Contains("Square cannot be the inventory system of record"));
+    }
+
+    [TestCase("SAP retail POS pipeline", "Summarised journals")]
+    [TestCase("Receipt document chain", "Retail pipeline documents")]
+    public void RetailPostingAndFinanceDocumentModelsMustAgree(string postingModel, string financeDocuments)
+    {
+        var d = new SapDiscovery();
+        d.Answers["posting.model"] = postingModel;
+        d.Answers["finance.documents"] = financeDocuments;
+        Assert.That(SapDiscoverySchema.Validate(d, true), Has.Some.Contains("retail"));
+    }
     [Test]
     public void HiddenFieldsAreNotRequiredAndOpenActionsNeedOwners()
     {
@@ -122,5 +176,69 @@ public sealed class SapDiscoverySchemaTests
         d.Answers["sap.product"] = "invented";
         d.Answers["volume.daily"] = "-1";
         Assert.That(SapDiscoverySchema.Validate(d, false), Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void EveryOtherChoiceHasARequiredFreeTextFollowUp()
+    {
+        var fields = SapDiscoverySchema.Phases.SelectMany(phase => phase.Questions).ToArray();
+        foreach (var choice in fields.Where(question => question.Options?.Contains("Other") == true))
+        {
+            var followUps = fields.Where(question => question.When == choice.Id && question.EqualsValue == "Other").ToArray();
+            Assert.That(followUps, Has.Length.EqualTo(1), choice.Id + " must have one Other detail field.");
+            Assert.That(followUps[0].Required, Is.True, choice.Id + " Other detail must be required.");
+            Assert.That(followUps[0].Type, Is.EqualTo("text"), choice.Id + " Other detail must accept free text.");
+        }
+    }
+
+    [Test]
+    public void OtherFollowUpsAreRequiredOnlyWhenOtherIsSelected()
+    {
+        var d = new SapDiscovery();
+        d.Answers["sap.authentication"] = "OAuth 2.0";
+        Assert.That(SapDiscoverySchema.Applicable(d).Select(question => question.Id), Does.Not.Contain("sap.authenticationOther"));
+
+        d.Answers["sap.authentication"] = "Other";
+        Assert.That(SapDiscoverySchema.Applicable(d).Select(question => question.Id), Does.Contain("sap.authenticationOther"));
+        Assert.That(SapDiscoverySchema.Validate(d, true), Has.Some.EqualTo("Describe the SAP authentication method is required."));
+    }
+
+    [Test]
+    public void NestedOtherFollowUpsRespectTheirParentCondition()
+    {
+        var d = new SapDiscovery();
+        d.Answers["posting.model"] = "Receipt document chain";
+        d.Answers["posting.retailProduct"] = "Other";
+        Assert.That(SapDiscoverySchema.Applicable(d).Select(question => question.Id), Does.Not.Contain("posting.retailProductOther"));
+
+        d.Answers["posting.model"] = "SAP retail POS pipeline";
+        Assert.That(SapDiscoverySchema.Applicable(d).Select(question => question.Id), Does.Contain("posting.retailProductOther"));
+    }
+
+    [Test]
+    public void LegacyFreeTextChoicesMigrateToOtherWithoutLosingTheirAnswers()
+    {
+        var d = new SapDiscovery();
+        d.Answers["sap.authentication"] = "Client-specific SSO exchange";
+        d.Answers["posting.model"] = "SAP retail POS pipeline";
+        d.Answers["posting.retailProduct"] = "Client retail add-on";
+        d.Answers["inventory.direction"] = "SAP to Square";
+        d.Answers["inventory.frequency"] = "Every ten minutes after opening";
+        d.Answers["inventory.negative"] = "Use the client's exception workflow";
+        d.Answers["inventory.batchSerial"] = "Lot code for selected categories";
+
+        Assert.That(SapDiscoverySchema.UpgradeLegacyAnswers(d), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(d.Answer("sap.authentication"), Is.EqualTo("Other"));
+            Assert.That(d.Answer("sap.authenticationOther"), Is.EqualTo("Client-specific SSO exchange"));
+            Assert.That(d.Answer("posting.retailProduct"), Is.EqualTo("Other"));
+            Assert.That(d.Answer("posting.retailProductOther"), Is.EqualTo("Client retail add-on"));
+            Assert.That(d.Answer("inventory.frequencyOther"), Is.EqualTo("Every ten minutes after opening"));
+            Assert.That(d.Answer("inventory.negativeOther"), Is.EqualTo("Use the client's exception workflow"));
+            Assert.That(d.Answer("inventory.batchSerialOther"), Is.EqualTo("Lot code for selected categories"));
+        });
+        Assert.That(SapDiscoverySchema.Validate(d, false), Is.Empty);
+        Assert.That(SapDiscoverySchema.UpgradeLegacyAnswers(d), Is.False, "The migration must be idempotent.");
     }
 }

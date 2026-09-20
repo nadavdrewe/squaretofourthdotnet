@@ -188,6 +188,18 @@ namespace web.pipeline.fourth.com
                 app.UseForwardedHeaders();
             }
 
+            app.Use(async (context, next) =>
+            {
+                if (SapHostRouting.IsSapHost(context.Request.Host) &&
+                    !SapHostRouting.IsAllowedPath(context.Request.Path))
+                {
+                    context.Response.Redirect("/sap");
+                    return;
+                }
+
+                await next();
+            });
+
             app.UseHttpsRedirection();
             app.UseStaticFiles();
             app.UseRouting();

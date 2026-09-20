@@ -6,7 +6,7 @@ public sealed class SapAssistantOptions
 {
     public bool Enabled { get; set; }
     public string ApiKey { get; set; } = "";
-    public string Model { get; set; } = "gpt-5.6-terra";
+    public string Model { get; set; } = "gpt-5.6-luna";
     public int MaxOutputTokens { get; set; } = 1000;
     public int DailyWorkspaceRequestLimit { get; set; } = 40;
 }
@@ -29,6 +29,7 @@ public sealed class SapAssistantTurn
 public sealed class SapAssistantReply
 {
     public string Answer { get; set; } = "";
+    public string NextAction { get; set; } = "";
     public string PromptVersion { get; set; } = "";
     public string ContextVersion { get; set; } = "";
     public bool IsFallback { get; set; }

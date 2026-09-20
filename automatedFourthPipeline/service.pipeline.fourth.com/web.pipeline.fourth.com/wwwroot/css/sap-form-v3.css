@@ -81,11 +81,35 @@
     font-size: .64rem;
 }
 
-.steps a {
+.steps a,
+.steps .step-button {
+    display: flex;
     align-items: center;
     gap: 10px;
+    width: 100%;
     min-height: 52px;
     padding: 9px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: .88rem;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.steps .step-button:hover {
+    background: #edf4f5;
+    color: var(--ink);
+}
+
+.steps .step-button.active,
+.steps .step-button.active:hover {
+    background: #18384c;
+    color: #fff;
+    box-shadow: 0 5px 13px rgba(23, 56, 74, .09);
 }
 
 .step-index {
@@ -106,28 +130,28 @@
     line-height: 1.25;
 }
 
-.steps a.complete:not(.active) .step-index {
+.steps :is(a, .step-button).complete:not(.active) .step-index {
     border-color: #83c8b6;
     background: #dcf3eb;
     color: #14735f;
 }
 
-.steps a.complete:not(.active) .step-index::after {
+.steps :is(a, .step-button).complete:not(.active) .step-index::after {
     content: '\2713';
     font-size: .8rem;
 }
 
-.steps a.complete:not(.active) .step-index {
+.steps :is(a, .step-button).complete:not(.active) .step-index {
     font-size: 0;
 }
 
-.steps a.active .step-index {
+.steps :is(a, .step-button).active .step-index {
     border-color: #77a8bb;
     background: rgba(255, 255, 255, .12);
     color: #fff;
 }
 
-.steps a.active small {
+.steps :is(a, .step-button).active small {
     color: #bfd1d9;
 }
 
@@ -400,6 +424,26 @@
     font-size: .7rem;
 }
 
+.sticky-actions > div small {
+    margin-top: 2px;
+    color: #71878f;
+    font-size: .62rem;
+}
+
+.sticky-actions kbd {
+    padding: 1px 4px;
+    border: 1px solid #c8d5d9;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: #f7f9f9;
+    color: #4f6871;
+    font: 600 .58rem 'DM Sans', sans-serif;
+}
+
+.is-submitting button[type="submit"] {
+    pointer-events: none;
+}
+
 .sticky-actions.is-dirty > div span {
     color: #a55332;
     font-weight: 700;
@@ -645,6 +689,81 @@
     font-size: .76rem;
 }
 
+.history summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    align-items: center;
+}
+
+.history summary span {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.history summary strong {
+    display: inline-grid;
+    place-items: center;
+    min-width: 34px;
+    min-height: 25px;
+    border-radius: 20px;
+    background: #e5f1f5;
+    color: var(--blue);
+    font-size: .67rem;
+}
+
+.history summary small { color: var(--muted); font-size: .68rem; }
+
+.history-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 20px;
+    padding: 11px 0;
+    border-top: 1px solid #e5ecee;
+    color: var(--muted);
+    font-size: .68rem;
+}
+
+.history-status,
+.history-empty {
+    max-width: none !important;
+    padding: 10px 12px;
+    border-radius: 7px;
+    background: #f2f7f8;
+}
+
+.history-changes { display: grid; gap: 10px; padding: 5px 0 16px; }
+
+.history-change {
+    overflow: hidden;
+    border: 1px solid #dce6e8;
+    border-radius: 9px;
+    background: #fbfcfc;
+}
+
+.history-change h4 {
+    margin: 0;
+    padding: 9px 11px;
+    border-bottom: 1px solid #e4ebed;
+    font: 700 .74rem 'DM Sans', sans-serif;
+}
+
+.history-change > div {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr);
+    gap: 9px;
+    padding: 8px 11px;
+}
+
+.history-change > div + div { border-top: 1px solid #edf1f2; }
+.history-change > div span { color: var(--muted); font-size: .6rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.history-change > div p { max-width: none; margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.history-change .before p { color: #718188; }
+.history-change .after { background: #f1f8f5; }
+.history-change .cleared { background: #fff7ee; }
+
 @media (max-width: 1180px) {
     .workspace:has(.assistant-panel) {
         grid-template-columns: 205px minmax(0, 1fr);
@@ -678,7 +797,8 @@
         grid-column: 1 / -1;
     }
 
-    .steps a {
+    .steps a,
+    .steps .step-button {
         margin: 0;
         border: 1px solid #e0e8ea;
     }

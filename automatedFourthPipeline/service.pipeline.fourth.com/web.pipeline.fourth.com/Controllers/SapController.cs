@@ -64,18 +64,24 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
         if (!CanRead(id)) return RedirectToAction(nameof(Start));
         var result = await store.Get(id);
         if (result.Document == null || step < 0 || step > SapDiscoverySchema.Phases.Length) return NotFound();
+        ViewData["SapAssistantAvailable"] = true;
         ViewData["SapAssistantConfigured"] = assistant.IsConfigured;
         ViewData["SapAssistantModel"] = assistant.Model;
         return View(new SapEditor(result.Document, step, step == SapDiscoverySchema.Phases.Length ? await store.History(id) : null));
     }
     [AllowAnonymous, HttpPost("requirements/{id}/{step:int}"), ValidateAntiForgeryToken, RequestSizeLimit(200000)]
-    public async Task<IActionResult> Save(string id, int step, int revision, string actor, string action, string assistantFields)
+    public async Task<IActionResult> Save(string id, int step, int revision, string actor, string action, string assistantFields, int? navigateTo)
     {
         if (!CanRead(id)) return Forbid();
         var result = await store.Get(id);
         var d = result.Document;
         if (d == null || step < 0 || step > SapDiscoverySchema.Phases.Length) return NotFound();
-        if (step < SapDiscoverySchema.Phases.Length ? action is not ("save" or "next") : action is not ("submit" or "approve" or "reopen")) return BadRequest("Invalid action for this section.");
+        if (navigateTo is < 0 || navigateTo > SapDiscoverySchema.Phases.Length) return BadRequest("Invalid navigation target.");
+        var isNavigation = navigateTo.HasValue;
+        if (step < SapDiscoverySchema.Phases.Length
+                ? !isNavigation && action is not ("save" or "next" or "previous")
+                : isNavigation || action is not ("submit" or "approve" or "reopen"))
+            return BadRequest("Invalid action for this section.");
         if (d.Revision != revision) return Conflict("Another collaborator saved a newer version. Reload the page before making changes; your older answers have not overwritten theirs.");
         if (string.IsNullOrWhiteSpace(actor) || actor.Length > 200) ModelState.AddModelError("", "Enter your name and role for the decision history.");
         if (step < SapDiscoverySchema.Phases.Length)
@@ -102,6 +108,7 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
         if (action == "submit" && Request.Form["confirm"] != "yes") ModelState.AddModelError("", "Confirm that the requirements are ready for review.");
         if (!ModelState.IsValid)
         {
+            ViewData["SapAssistantAvailable"] = true;
             ViewData["SapAssistantConfigured"] = assistant.IsConfigured;
             ViewData["SapAssistantModel"] = assistant.Model;
             return View("Edit", new SapEditor(d, step, step == SapDiscoverySchema.Phases.Length ? await store.History(id) : null));
@@ -109,7 +116,14 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
         if (action == "submit") d.Status = "Submitted";
         if (action == "approve") d.Status = "Approved";
         if (action == "reopen") d.Status = "Draft";
-        d.LastStep = action == "next" ? Math.Min(step + 1, SapDiscoverySchema.Phases.Length) : step;
+        var targetStep = navigateTo ?? action switch
+        {
+            "next" => Math.Min(step + 1, SapDiscoverySchema.Phases.Length),
+            "previous" => Math.Max(step - 1, 0),
+            "reopen" => SapDiscoverySchema.FirstIncompleteStep(d),
+            _ => step
+        };
+        d.LastStep = targetStep;
         var attribution = User.IsInRole("Administrator") ? "Administrator: " + User.Identity.Name + " / " + actor : "Customer (self-declared): " + actor;
         if (step < SapDiscoverySchema.Phases.Length)
         {
@@ -121,7 +135,7 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
         if (attribution.Length > 440) attribution = attribution[..440];
         if (!await store.Save(d, revision, attribution)) return Conflict("A newer version has been saved. Reload to continue.");
         TempData["Saved"] = "Saved at " + DateTimeOffset.UtcNow.ToString("HH:mm 'UTC'") + ". Status: " + d.Status + ".";
-        return RedirectToAction(nameof(Edit), new { id, step = action == "next" ? Math.Min(step + 1, SapDiscoverySchema.Phases.Length) : step });
+        return RedirectToAction(nameof(Edit), new { id, step = targetStep });
     }
     [Authorize(Roles = "Administrator"), HttpGet("admin")]
     public async Task<IActionResult> Admin()
@@ -168,4 +182,5 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
         }
         return NotFound();
     }
+
 }

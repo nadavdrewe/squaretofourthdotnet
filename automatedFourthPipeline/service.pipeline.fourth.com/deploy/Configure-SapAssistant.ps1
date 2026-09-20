@@ -1,7 +1,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Enable')]
 param(
     [Parameter(ParameterSetName = 'Enable')]
-    [string]$Model = 'gpt-5.6-terra',
+    [string]$Model = 'gpt-5.6-luna',
 
     [Parameter(ParameterSetName = 'Enable')]
     [ValidateRange(400, 2000)]
@@ -17,66 +17,52 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $live = 'C:\inetpub\wwwroot\SquareToFourth'
-$configPath = Join-Path $live 'web.config'
+$configPath = Join-Path $live 'appsettings.json'
 
 Import-Module WebAdministration
 $sitePath = [IO.Path]::GetFullPath((Get-Item 'IIS:\Sites\SquareToFourth').physicalPath).TrimEnd('\')
 if ($sitePath -ne $live.TrimEnd('\')) { throw "Unexpected IIS path: $sitePath" }
-if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) { throw "Missing web.config: $configPath" }
+if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) { throw "Missing appsettings.json: $configPath" }
 
 $backupDirectory = 'C:\Deploy\SquareToFourth\configuration-backups'
 New-Item -ItemType Directory -Path $backupDirectory -Force | Out-Null
-$backupPath = Join-Path $backupDirectory ('web.config-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.bak')
+$backupPath = Join-Path $backupDirectory ('appsettings.json-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.bak')
 Copy-Item -LiteralPath $configPath -Destination $backupPath
 
-[xml]$configuration = Get-Content -LiteralPath $configPath -Raw
-$aspNetCore = $configuration.SelectSingleNode('/configuration/system.webServer/aspNetCore')
-if ($null -eq $aspNetCore) { throw 'web.config does not contain system.webServer/aspNetCore.' }
-$variables = $aspNetCore.SelectSingleNode('environmentVariables')
-if ($null -eq $variables) {
-    $variables = $configuration.CreateElement('environmentVariables')
-    [void]$aspNetCore.AppendChild($variables)
+$configuration = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+if ($null -eq $configuration.SapAssistant) {
+    $configuration | Add-Member -NotePropertyName SapAssistant -NotePropertyValue ([pscustomobject]@{})
 }
-
-function Set-EnvironmentVariable([string]$Name, [string]$Value) {
-    $node = $variables.SelectSingleNode("environmentVariable[@name='$Name']")
-    if ($null -eq $node) {
-        $node = $configuration.CreateElement('environmentVariable')
-        $node.SetAttribute('name', $Name)
-        [void]$variables.AppendChild($node)
+$assistant = $configuration.SapAssistant
+function Set-AssistantSetting([string]$Name, $Value) {
+    if ($null -eq $assistant.PSObject.Properties[$Name]) {
+        $assistant | Add-Member -NotePropertyName $Name -NotePropertyValue $Value
+    } else {
+        $assistant.$Name = $Value
     }
-    $node.SetAttribute('value', $Value)
-}
-
-function Remove-EnvironmentVariable([string]$Name) {
-    $node = $variables.SelectSingleNode("environmentVariable[@name='$Name']")
-    if ($null -ne $node) { [void]$variables.RemoveChild($node) }
 }
 
 if ($Disable) {
-    Set-EnvironmentVariable 'SapAssistant__Enabled' 'false'
-    Remove-EnvironmentVariable 'SapAssistant__ApiKey'
+    Set-AssistantSetting 'Enabled' $false
+    Set-AssistantSetting 'ApiKey' ''
 } else {
     $secureKey = Read-Host 'OpenAI project API key' -AsSecureString
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
     try { $apiKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
     finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
     if ([string]::IsNullOrWhiteSpace($apiKey)) { throw 'An API key is required.' }
-    Set-EnvironmentVariable 'SapAssistant__Enabled' 'true'
-    Set-EnvironmentVariable 'SapAssistant__ApiKey' $apiKey.Trim()
-    Set-EnvironmentVariable 'SapAssistant__Model' $Model.Trim()
-    Set-EnvironmentVariable 'SapAssistant__MaxOutputTokens' $MaxOutputTokens.ToString([Globalization.CultureInfo]::InvariantCulture)
-    Set-EnvironmentVariable 'SapAssistant__DailyWorkspaceRequestLimit' $DailyWorkspaceRequestLimit.ToString([Globalization.CultureInfo]::InvariantCulture)
+    Set-AssistantSetting 'Enabled' $true
+    Set-AssistantSetting 'ApiKey' $apiKey.Trim()
+    Set-AssistantSetting 'Model' $Model.Trim()
+    Set-AssistantSetting 'MaxOutputTokens' $MaxOutputTokens
+    Set-AssistantSetting 'DailyWorkspaceRequestLimit' $DailyWorkspaceRequestLimit
     $apiKey = $null
 }
 
-$settings = [Xml.XmlWriterSettings]::new()
-$settings.Indent = $true
-$settings.Encoding = [Text.UTF8Encoding]::new($false)
-$writer = [Xml.XmlWriter]::Create($configPath, $settings)
-try { $configuration.Save($writer) } finally { $writer.Dispose() }
+$json = $configuration | ConvertTo-Json -Depth 20
+[IO.File]::WriteAllText($configPath, $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 
 if ((Get-WebAppPoolState 'SquareToFourth').Value -eq 'Started') { Restart-WebAppPool 'SquareToFourth' }
 
-$state = if ($Disable) { 'disabled' } else { "enabled with model $Model" }
+$state = if ($Disable) { 'disabled' } else { "enabled with model $Model in appsettings.json" }
 Write-Output "SAP requirements guide $state. Backup: $backupPath"

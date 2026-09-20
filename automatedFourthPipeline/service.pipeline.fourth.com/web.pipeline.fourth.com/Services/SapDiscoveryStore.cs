@@ -10,6 +10,13 @@ namespace web.pipeline.fourth.com.Services;
 
 public sealed class SapDiscoveryStore(IConfiguration configuration)
 {
+    static SapDiscovery Read(string json)
+    {
+        var document = JsonSerializer.Deserialize<SapDiscovery>(json);
+        SapDiscoverySchema.UpgradeLegacyAnswers(document);
+        return document;
+    }
+
     // Dedicated tables in the existing SQL database; the deployment script provisions them.
     async Task<SqlConnection> Open()
     {
@@ -34,7 +41,7 @@ public sealed class SapDiscoveryStore(IConfiguration configuration)
         command.CommandText = "SELECT DocumentJson, AccessHash FROM SapDiscoveryDocuments WHERE Id=@id";
         command.Parameters.AddWithValue("@id", id ?? "");
         await using var reader = await command.ExecuteReaderAsync();
-        return await reader.ReadAsync() ? (JsonSerializer.Deserialize<SapDiscovery>(reader.GetString(0)), reader.GetString(1)) : (null, null);
+        return await reader.ReadAsync() ? (Read(reader.GetString(0)), reader.GetString(1)) : (null, null);
     }
     public async Task<bool> Save(SapDiscovery document, int expectedRevision, string actor)
     {
@@ -65,7 +72,7 @@ public sealed class SapDiscoveryStore(IConfiguration configuration)
         command.CommandText = "SELECT TOP (250) DocumentJson FROM SapDiscoveryDocuments ORDER BY UpdatedUtc DESC";
         await using var reader = await command.ExecuteReaderAsync();
         var result = new List<SapDiscovery>();
-        while (await reader.ReadAsync()) result.Add(JsonSerializer.Deserialize<SapDiscovery>(reader.GetString(0)));
+        while (await reader.ReadAsync()) result.Add(Read(reader.GetString(0)));
         return result;
     }
     public async Task<List<SapRevision>> History(string id)

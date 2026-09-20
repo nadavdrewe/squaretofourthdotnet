@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using web.pipeline.fourth.com.Models;
+using web.pipeline.fourth.com.Services;
 
 namespace web.pipeline.fourth.com.Controllers
 {
@@ -25,8 +26,7 @@ namespace web.pipeline.fourth.com.Controllers
         [AllowAnonymous]
         public IActionResult Index()
         {
-            if (Request.Host.Host.Equals("squaresap.store", StringComparison.OrdinalIgnoreCase) ||
-                Request.Host.Host.Equals("www.squaresap.store", StringComparison.OrdinalIgnoreCase))
+            if (SapHostRouting.IsSapHost(Request.Host))
                 return View("~/Views/Sap/Index.cshtml");
 
             var clientSetupUrl = Url.Action("Index", "ClientSetup") ?? "/ClientSetup";

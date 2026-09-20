@@ -8,7 +8,7 @@
     var d = Model.Document;
     var phases = SapDiscoverySchema.Phases;
     var review = Model.Step == phases.Length;
-    var assistantConfigured = ViewData["SapAssistantConfigured"] as bool? == true;
+    var assistantAvailable = ViewData["SapAssistantAvailable"] as bool? == true;
     var applicable = SapDiscoverySchema.Applicable(d).Where(q => q.Required).ToArray();
     var answered = applicable.Count(q => !string.IsNullOrWhiteSpace(d.Answer(q.Id)));
     int RequiredFor(SapPhase phase) => phase.Questions.Count(q => q.Required && SapDiscoverySchema.Applies(q, d));
@@ -36,19 +36,38 @@
 
 <div class="workspace">
     <nav class="steps" aria-label="Requirements sections">
-        <div class="step-heading"><span>Discovery path</span><small>Save before changing section</small></div>
+        <div class="step-heading"><span>Discovery path</span><small>@(review ? "Select a section to edit" : "Switching sections saves your draft")</small></div>
         @for (var i = 0; i < phases.Length; i++)
         {
             var required = RequiredFor(phases[i]);
             var complete = AnsweredFor(phases[i]);
-            <a href="/sap/requirements/@d.Id/@i" class="@(i == Model.Step ? "active" : "") @(required > 0 && complete == required ? "complete" : "")" aria-current="@(i == Model.Step ? "step" : null)">
-                <span class="step-index">@((i + 1).ToString("00"))</span>
-                <span class="step-copy">@phases[i].Title<small>@complete / @required ready</small></span>
+            @if (review)
+            {
+                <a href="/sap/requirements/@d.Id/@i" class="@(i == Model.Step ? "active" : "") @(required > 0 && complete == required ? "complete" : "")" aria-current="@(i == Model.Step ? "step" : null)">
+                    <span class="step-index">@((i + 1).ToString("00"))</span>
+                    <span class="step-copy">@phases[i].Title<small>@complete / @required ready</small></span>
+                </a>
+            }
+            else
+            {
+                <button type="submit" form="sap-discovery-form" name="navigateTo" value="@i" class="step-button @(i == Model.Step ? "active" : "") @(required > 0 && complete == required ? "complete" : "")" aria-current="@(i == Model.Step ? "step" : null)" aria-label="Save this draft and open @phases[i].Title" data-navigate-label="@phases[i].Title" data-current-section="@(i == Model.Step ? "true" : "false")">
+                    <span class="step-index">@((i + 1).ToString("00"))</span>
+                    <span class="step-copy">@phases[i].Title<small>@complete / @required ready</small></span>
+                </button>
+            }
+        }
+        @if (review)
+        {
+            <a href="/sap/requirements/@d.Id/@phases.Length" class="review-step active" aria-current="step">
+                <span class="step-index">07</span><span class="step-copy">Review &amp; submit<small>Validate the complete brief</small></span>
             </a>
         }
-        <a href="/sap/requirements/@d.Id/@phases.Length" class="review-step @(review ? "active" : "")">
-            <span class="step-index">07</span><span class="step-copy">Review &amp; submit<small>Validate the complete brief</small></span>
-        </a>
+        else
+        {
+            <button type="submit" form="sap-discovery-form" name="navigateTo" value="@phases.Length" class="step-button review-step" aria-label="Save this draft and open Review and submit" data-navigate-label="Review and submit">
+                <span class="step-index">07</span><span class="step-copy">Review &amp; submit<small>Validate the complete brief</small></span>
+            </button>
+        }
         <div class="workspace-reference"><span>Project reference</span><code>@d.Id</code></div>
     </nav>
 
@@ -72,7 +91,7 @@
                 </div>
             </div>
 
-            <form method="post" action="/sap/requirements/@d.Id/@Model.Step" data-discovery-form>
+            <form id="sap-discovery-form" method="post" action="/sap/requirements/@d.Id/@Model.Step" data-discovery-form>
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="revision" value="@d.Revision" />
                 <input type="hidden" name="assistantFields" value="" data-assistant-fields />
@@ -102,7 +121,7 @@
                                         <label for="@q.Id">@q.Label @if (q.Required) { <span class="required" title="Required before submission">Required</span> }</label>
                                         <p id="@(q.Id)-help" class="help">@q.Help</p>
                                     </div>
-                                    @if (assistantConfigured)
+                                    @if (assistantAvailable)
                                     {
                                         <button type="button" class="field-assistant no-print" data-assistant-field="@q.Id" data-assistant-label="@q.Label">Ask guide</button>
                                     }
@@ -113,7 +132,7 @@
                                         <option value="">Choose an option</option>
                                         @foreach (var option in q.Options)
                                         {
-                                            <option value="@option" selected="@(d.Answer(q.Id) == option)">@option</option>
+                                            <option value="@option" selected="@(d.Answer(q.Id) == option)">@(option == "Other" ? "Other - please specify" : option)</option>
                                         }
                                     </select>
                                 }
@@ -135,9 +154,10 @@
                     <input id="actor" name="actor" required maxlength="200" value="@d.Contact" />
                 </div>
                 <div class="sticky-actions">
-                    <div><strong>Keep this workspace current</strong><span data-dirty role="status">No unsaved changes</span></div>
-                    <button class="btn secondary" name="action" value="save">Save draft</button>
-                    <button class="btn primary" name="action" value="next">Save &amp; continue &rarr;</button>
+                    <div><strong>Section @(Model.Step + 1) of @phases.Length</strong><span data-dirty role="status" aria-live="polite">All changes saved</span><small><kbd>Ctrl</kbd> + <kbd>S</kbd> saves draft</small></div>
+                    @if (Model.Step > 0) { <button class="btn secondary back-action" name="action" value="previous"><span aria-hidden="true">&larr;</span> Save &amp; back</button> }
+                    <button class="btn secondary" name="action" value="save" data-save-draft>Save draft</button>
+                    <button class="btn primary" name="action" value="next">@(Model.Step == phases.Length - 1 ? "Save & review" : "Save & continue") <span aria-hidden="true">&rarr;</span></button>
                 </div>
             </form>
         }
@@ -203,6 +223,7 @@
                     var phaseAnswered = AnsweredFor(phase);
                     <details class="review-section">
                         <summary><span>@phase.Title</span><small>@phaseAnswered / @phaseRequired required</small></summary>
+                        <div class="review-edit no-print"><a href="/sap/requirements/@d.Id/@Array.IndexOf(phases, phase)">Edit this section <span aria-hidden="true">&rarr;</span></a></div>
                         @foreach (var group in SapDiscoverySchema.GroupsFor(phase))
                         {
                             var groupQuestions = group.FieldIds.Select(id => phase.Questions.Single(q => q.Id == id)).Where(q => SapDiscoverySchema.Applies(q, d)).ToArray();
@@ -231,19 +252,50 @@
                 <label class="check"><input type="checkbox" name="confirm" value="yes" />I have reviewed these requirements with the named owners and they are ready for design review.</label>
                 <div class="actions">
                     <button class="btn primary" name="action" value="submit" @(issues.Count > 0 ? "disabled" : null)>Submit for review</button>
-                    <button class="btn secondary" name="action" value="reopen">Return to draft</button>
+                    <button class="btn secondary" name="action" value="reopen">Continue editing</button>
                     @if (User.IsInRole("Administrator") && d.Status == "Submitted") { <button class="btn primary" name="action" value="approve">Approve requirements</button> }
                 </div>
             </form>
 
             <section class="revision-history">
-                <div><h3>Decision history</h3><p>Each save retains a complete snapshot. Customer editor names are self-declared.</p></div>
-                @foreach (var entry in Model.History ?? Array.Empty<SapRevision>())
+                <div><h3>Decision history</h3><p>Each save retains a complete snapshot. Expand a revision to see only what changed. Customer editor names are self-declared.</p></div>
+                @{
+                    var historyEntries = (Model.History ?? Array.Empty<SapRevision>())
+                        .Select(entry => new { Entry = entry, Snapshot = JsonSerializer.Deserialize<SapDiscovery>(entry.Json) ?? new SapDiscovery() })
+                        .ToArray();
+                }
+                @for (var historyIndex = 0; historyIndex < historyEntries.Length; historyIndex++)
                 {
-                    var previous = JsonSerializer.Deserialize<SapDiscovery>(entry.Json);
-                    <details class="history"><summary>v@(entry.Revision) &middot; @entry.Status &middot; @entry.At.ToString("yyyy-MM-dd HH:mm 'UTC'") &middot; @entry.Actor</summary><dl>
-                        @foreach (var answer in previous.Answers) { <dt>@answer.Key</dt><dd>@answer.Value</dd> }
-                    </dl></details>
+                    var item = historyEntries[historyIndex];
+                    var older = historyIndex + 1 < historyEntries.Length ? historyEntries[historyIndex + 1].Snapshot : new SapDiscovery();
+                    var changes = SapDiscoverySchema.Changes(item.Snapshot, older);
+                    var statusChanged = !string.Equals(item.Snapshot.Status, older.Status, StringComparison.Ordinal);
+                    <details class="history">
+                        <summary><span><strong>v@(item.Entry.Revision)</strong> @item.Entry.Status</span><small>@changes.Count decision change@(changes.Count == 1 ? "" : "s")</small></summary>
+                        <div class="history-meta"><time datetime="@item.Entry.At.ToString("O")">@item.Entry.At.ToString("dd MMM yyyy, HH:mm 'UTC'")</time><span>@item.Entry.Actor</span></div>
+                        @if (statusChanged)
+                        {
+                            <p class="history-status">Workflow status changed from <strong>@older.Status</strong> to <strong>@item.Snapshot.Status</strong>.</p>
+                        }
+                        @if (changes.Count == 0)
+                        {
+                            <p class="history-empty">No answer values changed in this revision.</p>
+                        }
+                        else
+                        {
+                            <div class="history-changes">
+                                @foreach (var change in changes)
+                                {
+                                    <article class="history-change">
+                                        <h4>@change.Label</h4>
+                                        @if (!string.IsNullOrWhiteSpace(change.Before)) { <div class="before"><span>Before</span><p>@change.Before</p></div> }
+                                        @if (!string.IsNullOrWhiteSpace(change.After)) { <div class="after"><span>@(string.IsNullOrWhiteSpace(change.Before) ? "Added" : "After")</span><p>@change.After</p></div> }
+                                        else { <div class="cleared"><span>Cleared</span><p>This answer was removed.</p></div> }
+                                    </article>
+                                }
+                            </div>
+                        }
+                    </details>
                 }
             </section>
         }

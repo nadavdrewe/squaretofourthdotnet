@@ -1,34 +1,58 @@
 @model SapEditor
 @{
     var configured = ViewData["SapAssistantConfigured"] as bool? == true;
+    var available = ViewData["SapAssistantAvailable"] as bool? == true;
+    var model = ViewData["SapAssistantModel"]?.ToString() ?? "AI model";
     var review = Model.Step == SapDiscoverySchema.Phases.Length;
     var section = review ? "the final review" : SapDiscoverySchema.Phases[Model.Step].Title;
+    var relevantFields = (review ? SapDiscoverySchema.Applicable(Model.Document) : SapDiscoverySchema.Phases[Model.Step].Questions.Where(q => SapDiscoverySchema.Applies(q, Model.Document))).ToArray();
+    var requiredFields = relevantFields.Where(q => q.Required).ToArray();
+    var answeredFields = requiredFields.Count(q => !string.IsNullOrWhiteSpace(Model.Document.Answer(q.Id)));
+    var nextMissingField = requiredFields.FirstOrDefault(q => string.IsNullOrWhiteSpace(Model.Document.Answer(q.Id)));
 }
-@if (configured)
+@if (available)
 {
-<aside class="assistant-panel no-print" data-sap-assistant data-endpoint="/sap/requirements/@Model.Document.Id/@Model.Step/assistant">
-    <div class="assistant-heading"><span class="assistant-mark" aria-hidden="true">AI</span><div><p class="eyebrow">Requirements guide</p><h2>Ask about @(section.ToLowerInvariant())</h2></div></div>
-    <p class="assistant-intro">I can explain the question, surface decisions to confirm and draft answers from information you provide.</p>
+<aside class="assistant-panel no-print" data-sap-assistant data-guide-mode="@(configured ? "model" : "built-in")" data-endpoint="/sap/requirements/@Model.Document.Id/@Model.Step/assistant">
+    <div class="assistant-heading"><span class="assistant-mark" aria-hidden="true">AI</span><div><p class="eyebrow">AI requirements assistant</p><h2>Ask about @(section.ToLowerInvariant())</h2></div><button type="button" class="assistant-clear" data-assistant-clear>Clear chat</button></div>
+    <p class="assistant-intro">@(configured ? "I read the answers open on this page to explain decisions, spot blockers and draft only what your evidence supports." : "I use the form's built-in implementation rules to explain questions, find blockers and identify the next decision. Model-backed guidance is not enabled.")</p>
+    <p class="assistant-mode"><span aria-hidden="true"></span>@(configured ? $"OpenAI connected / {model}" : "Built-in guidance / AI offline")</p>
+    <div class="assistant-pulse" data-assistant-pulse data-required="@requiredFields.Length">
+        <span>Live section pulse</span>
+        <strong><b data-pulse-answered>@answeredFields</b> of @requiredFields.Length required answered</strong>
+        <small data-pulse-note>@(answeredFields == requiredFields.Length ? "Ready for a consistency review." : $"{requiredFields.Length - answeredFields} decision{(requiredFields.Length - answeredFields == 1 ? "" : "s")} still need an answer.")</small>
+    </div>
+    @if (!review)
+    {
+        <button type="button" class="assistant-next-missing" data-assistant-next-missing disabled="@(nextMissingField == null)">
+            <span>@(nextMissingField == null ? "Section complete" : "Next unanswered")</span>
+            <strong data-assistant-next-label>@(nextMissingField?.Label ?? "All required decisions are answered")</strong>
+        </button>
+    }
     <div class="assistant-quick" aria-label="Suggested questions">
-        <button type="button" data-assistant-mode="explain" data-assistant-prompt="Explain this section in plain English and tell me who should help answer it.">Explain this section</button>
-        <button type="button" data-assistant-mode="review" data-assistant-prompt="Review the answers currently on this page. What is missing, contradictory or still needs an owner?">Review my answers</button>
-        <button type="button" data-assistant-mode="workshop" data-assistant-prompt="Give me the three most useful questions to ask our SAP or finance owner for this section.">Prepare my workshop</button>
-        @if (review) { <button type="button" data-assistant-mode="readiness" data-assistant-prompt="Run a final readiness check. Separate confirmed facts, assumptions, missing decisions and conflicts that block design review.">Readiness check</button> }
+        @if (review)
+        {
+            <button type="button" data-assistant-mode="readiness" data-assistant-prompt="Run a final readiness check. Separate submission blockers, confirmed decisions and non-blocking follow-up.">Readiness check</button>
+            <button type="button" data-assistant-mode="review" data-assistant-prompt="Find cross-section contradictions and explain exactly which decisions need to be reconciled.">Find contradictions</button>
+            <button type="button" data-assistant-mode="workshop" data-assistant-prompt="Prepare the three highest-value questions for the client sign-off meeting and name the role that should answer each one.">Prepare sign-off</button>
+        }
+        else
+        {
+            <button type="button" data-assistant-mode="explain" data-assistant-prompt="Explain this section in plain English, why its decisions matter and which client roles should take part.">Explain this section</button>
+            <button type="button" data-assistant-mode="review" data-assistant-prompt="Review the answers currently open on this page. Lead with contradictions, then missing decisions and owners.">Check my answers</button>
+            <button type="button" data-assistant-mode="workshop" data-assistant-prompt="Give me the three highest-value questions to ask the relevant client owners for this section.">Prepare owner questions</button>
+        }
     </div>
     <div class="assistant-feed" data-assistant-feed aria-live="polite">
-        <div class="assistant-message guide"><strong>Guide</strong><p>Tell me what you know, or choose a prompt above. I will not save or submit anything.</p></div>
+        <div class="assistant-message guide"><strong>AI assistant</strong><p>Tell me what you know, or choose a prompt above. I will not save or submit anything.</p></div>
     </div>
     <form data-assistant-form>
         @Html.AntiForgeryToken()
-        <label for="assistant-question">Ask the requirements guide</label>
+        <label for="assistant-question">Ask the AI assistant</label>
         <textarea id="assistant-question" maxlength="1500" rows="3" placeholder="For example: We use S/4HANA Public Cloud. Which release and integration details do I need from our SAP team?"></textarea>
-        <div class="assistant-actions"><span data-assistant-status role="status"></span><button class="btn primary" type="submit">Ask guide &rarr;</button><button class="assistant-cancel" type="button" data-assistant-cancel hidden>Cancel request</button></div>
+        <div class="assistant-composer-meta"><span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to ask</span><span data-assistant-count>0 / 1,500</span></div>
+        <div class="assistant-actions"><span data-assistant-status role="status"></span><button class="btn primary" type="submit">Ask AI assistant &rarr;</button><button class="assistant-cancel" type="button" data-assistant-cancel hidden>Cancel request</button></div>
     </form>
-    <p class="assistant-data-note">Asking sends your question, this section and relevant saved decisions to OpenAI. Do not include secrets or personal data.</p>
-    <details class="assistant-privacy"><summary>How this works</summary><p>Contact details and named-owner fields are withheld. Response application state is disabled (<code>store:false</code>). OpenAI abuse-monitoring logs may still be retained for up to 30 days. The guide cannot save, submit or approve the form.</p></details>
+    <p class="assistant-data-note">@(configured ? "Asking sends your question, this section and relevant saved decisions to OpenAI. Do not include secrets or personal data." : "Built-in guidance is generated by this portal and is not sent to OpenAI. Do not include secrets or personal data.")</p>
+    <details class="assistant-privacy"><summary>How this works</summary><p>@(configured ? "Contact details and named-owner fields are withheld. Response application state is disabled (store:false). OpenAI abuse-monitoring logs may still be retained for up to 30 days. The guide cannot save, submit or approve the form." : "The guide uses the deployed questionnaire, deterministic conflict checks and current answers. It cannot save, submit or approve the form. Add an OpenAI project key server-side to enable richer model-backed guidance.")</p></details>
 </aside>
-}
-else if (User.IsInRole("Administrator"))
-{
-<aside class="assistant-panel assistant-disabled no-print"><span class="assistant-mark" aria-hidden="true">AI</span><p class="eyebrow">Requirements guide</p><h2>Configuration needed</h2><p>Add the server-side OpenAI project key and enable <code>SapAssistant</code>. Customers do not see this setup message.</p></aside>
 }

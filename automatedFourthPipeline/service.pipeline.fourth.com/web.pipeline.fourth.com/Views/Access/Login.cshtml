@@ -2,8 +2,7 @@
 @{
     Layout = null;
     var returnUrl = ViewData["ReturnUrl"]?.ToString() ?? "/ClientSetup";
-    var sap = Context.Request.Host.Host.Equals("squaresap.store", StringComparison.OrdinalIgnoreCase) ||
-        Context.Request.Host.Host.Equals("www.squaresap.store", StringComparison.OrdinalIgnoreCase) ||
+    var sap = web.pipeline.fourth.com.Services.SapHostRouting.IsSapHost(Context.Request.Host) ||
         returnUrl.Equals("/sap", StringComparison.OrdinalIgnoreCase) || returnUrl.StartsWith("/sap/", StringComparison.OrdinalIgnoreCase);
 }
 @if (sap)

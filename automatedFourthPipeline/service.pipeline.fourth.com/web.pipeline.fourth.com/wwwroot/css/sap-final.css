@@ -1,0 +1,831 @@
+::selection {
+    background: #bfe5ff;
+    color: #071a2c;
+}
+
+.sap-header {
+    position: relative;
+    z-index: 10;
+}
+
+.sap-header nav a {
+    transition: color .16s ease, border-color .16s ease, background-color .16s ease, transform .16s ease;
+}
+
+.sap-footer {
+    margin-top: 22px;
+}
+
+.sap-footer > div:first-child,
+.footer-note {
+    max-width: 470px;
+}
+
+.sap-footer p {
+    margin: 12px 0 8px;
+}
+
+input,
+select {
+    min-height: 50px;
+}
+
+textarea {
+    min-height: 112px;
+}
+
+.password-control {
+    position: relative;
+}
+
+.password-control input {
+    padding-right: 70px;
+}
+
+.password-control button {
+    position: absolute;
+    top: 50%;
+    right: 9px;
+    transform: translateY(-50%);
+    min-width: 51px;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 7px;
+    background: #edf5f7;
+    color: #185b73;
+    font: 700 .68rem 'DM Sans', sans-serif;
+    cursor: pointer;
+}
+
+.password-control button:hover {
+    background: #dcecf1;
+}
+
+.onboarding-intro,
+.admin-intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(360px, .65fr);
+    gap: 60px;
+    align-items: end;
+    max-width: none;
+}
+
+.onboarding-intro > div:first-child,
+.admin-intro > div:first-child {
+    max-width: 820px;
+}
+
+.onboarding-intro ul {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+    margin: 0 0 10px;
+    padding: 0;
+}
+
+.onboarding-intro li {
+    display: grid;
+    gap: 3px;
+    min-height: 91px;
+    align-content: center;
+    padding: 14px;
+    border: 1px solid #ccdde3;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, .68);
+    list-style: none;
+}
+
+.onboarding-intro li strong {
+    color: #0877a8;
+    font: 700 1.05rem 'Space Grotesk', sans-serif;
+}
+
+.onboarding-intro li span {
+    color: var(--muted);
+    font-size: .68rem;
+    line-height: 1.35;
+}
+
+.start-grid {
+    align-items: stretch;
+}
+
+.onboarding-card {
+    display: flex;
+    flex-direction: column;
+    padding: clamp(25px, 3vw, 38px);
+}
+
+.onboarding-card form {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+}
+
+.onboarding-card form .quiet {
+    margin-top: 16px;
+}
+
+.onboarding-card form > .btn {
+    align-self: flex-start;
+    margin-top: auto;
+}
+
+.card-heading {
+    display: flex;
+    gap: 16px;
+    align-items: start;
+    padding-bottom: 20px;
+    border-bottom: 1px solid #e0e8ea;
+}
+
+.card-heading h2 {
+    margin: 5px 0 7px;
+}
+
+.card-heading p {
+    margin: 0;
+    font-size: .82rem;
+}
+
+.card-number {
+    display: grid;
+    place-items: center;
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: #e4f2f7;
+    color: #0877a8;
+    font: 700 .7rem 'Space Grotesk', sans-serif;
+}
+
+.resume .card-number {
+    background: #e5ece9;
+    color: #426e65;
+}
+
+.onboarding-note {
+    display: flex;
+    justify-content: space-between;
+    gap: 30px;
+    align-items: center;
+    padding: 23px 25px;
+    margin: -33px 0 65px;
+    border: 1px solid #cbdde3;
+    border-radius: 13px;
+    background: #f1f7f8;
+}
+
+.onboarding-note > div {
+    display: flex;
+    gap: 14px;
+    align-items: start;
+}
+
+.onboarding-note-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 31px;
+    height: 31px;
+    border-radius: 50%;
+    background: #17384b;
+    color: #fff;
+    font: 700 .8rem 'Space Grotesk', sans-serif;
+}
+
+.onboarding-note strong {
+    font-size: .84rem;
+}
+
+.onboarding-note p {
+    max-width: 730px;
+    margin: 3px 0 0;
+    font-size: .78rem;
+}
+
+.onboarding-note > a {
+    flex: 0 0 auto;
+    font-size: .78rem;
+    font-weight: 700;
+}
+
+.sap-created-page .sap-shell {
+    position: relative;
+}
+
+.created {
+    max-width: 920px;
+    padding: clamp(30px, 5vw, 54px);
+    border-top: 4px solid var(--blue);
+}
+
+.created-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 35px;
+    align-items: start;
+    padding-bottom: 27px;
+    border-bottom: 1px solid var(--line);
+}
+
+.created-heading h1 {
+    margin: .22em 0;
+    font-size: clamp(3rem, 6vw, 5.2rem);
+}
+
+.created-heading p:last-child {
+    max-width: 660px;
+    margin-bottom: 0;
+}
+
+.created-check {
+    display: grid;
+    place-items: center;
+    flex: 0 0 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: #dbf2e8;
+    color: #167359;
+    font: 700 1.45rem 'Space Grotesk', sans-serif;
+}
+
+.access-details {
+    display: grid;
+    gap: 10px;
+    margin: 26px 0 0;
+}
+
+.access-row {
+    display: grid;
+    grid-template-columns: 165px minmax(0, 1fr);
+    gap: 22px;
+    align-items: center;
+    min-width: 0;
+    padding: 16px 18px;
+    border: 1px solid #d5e2e6;
+    border-radius: 10px;
+    background: #f8fbfb;
+}
+
+.access-row > span {
+    color: var(--muted);
+    font-size: .7rem;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+}
+
+.access-row > div {
+    display: flex;
+    gap: 13px;
+    align-items: center;
+    min-width: 0;
+}
+
+.access-row code {
+    min-width: 0;
+    color: #163f52;
+    font-size: .78rem;
+    overflow-wrap: anywhere;
+}
+
+.access-row.priority {
+    border-color: #8fc3d5;
+    background: #edf7fa;
+}
+
+.copy-button {
+    flex: 0 0 auto;
+    padding: 7px 11px;
+    border: 1px solid #a9c7d2;
+    border-radius: 7px;
+    background: #fff;
+    color: #155b75;
+    font: 700 .68rem 'DM Sans', sans-serif;
+    cursor: pointer;
+}
+
+.copy-button:hover {
+    border-color: var(--blue);
+    background: #f2f9fb;
+}
+
+.copy-status {
+    min-height: 21px;
+    margin: 5px 0 0;
+    color: #167359;
+    font-size: .72rem;
+    font-weight: 700;
+    text-align: right;
+}
+
+.access-warning {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr);
+    gap: 23px;
+    align-items: baseline;
+    padding: 17px 18px;
+    border-left: 4px solid #d5894e;
+    background: #fff6ee;
+}
+
+.access-warning strong {
+    color: #7c4d2d;
+    font-size: .8rem;
+}
+
+.access-warning p {
+    margin: 0;
+    font-size: .78rem;
+}
+
+.created-next {
+    display: grid;
+    grid-template-columns: 105px minmax(0, 1fr);
+    gap: 18px;
+    margin: 27px 0 0;
+}
+
+.created-next span {
+    color: var(--blue);
+    font-size: .68rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.created-next p {
+    margin: 0;
+    font-size: .82rem;
+}
+
+.created-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 23px;
+}
+
+.created-actions .secondary {
+    min-width: 130px;
+}
+
+.sap-login .password-control + .validation {
+    display: block;
+}
+
+.admin-intro {
+    padding-bottom: 32px;
+}
+
+.admin-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+}
+
+.admin-metrics > div {
+    display: grid;
+    gap: 2px;
+    min-height: 88px;
+    align-content: center;
+    padding: 14px;
+    border: 1px solid #cfdee3;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, .78);
+}
+
+.admin-metrics strong {
+    color: #0877a8;
+    font: 700 1.4rem 'Space Grotesk', sans-serif;
+}
+
+.admin-metrics span {
+    color: var(--muted);
+    font-size: .66rem;
+}
+
+.admin-table-panel {
+    padding: 0;
+    overflow: hidden;
+}
+
+.admin-filters {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) 190px auto;
+    gap: 12px;
+    align-items: end;
+    padding: 17px 27px;
+    border-bottom: 1px solid var(--line);
+    background: #f6f9f9;
+}
+
+.admin-filters label {
+    margin: 0;
+}
+
+.admin-filters label > span {
+    display: block;
+    margin-bottom: 5px;
+    color: #56717c;
+    font-size: .65rem;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.admin-filters input,
+.admin-filters select {
+    min-height: 42px;
+    padding: 9px 11px;
+    background: #fff;
+    font-size: .78rem;
+}
+
+.admin-filters p {
+    margin: 0 0 10px;
+    color: var(--muted);
+    font-size: .7rem;
+    white-space: nowrap;
+}
+
+.table-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+    align-items: end;
+    padding: 24px 27px;
+    border-bottom: 1px solid var(--line);
+}
+
+.table-heading h2,
+.table-heading p {
+    margin: 0;
+}
+
+.table-heading h2 {
+    font-size: 1.3rem;
+}
+
+.table-heading p,
+.table-heading > span {
+    color: var(--muted);
+    font-size: .72rem;
+}
+
+.admin-table-panel th {
+    color: #607984;
+    font-size: .65rem;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+
+.admin-table-panel td,
+.admin-table-panel th {
+    padding: 17px 14px;
+    vertical-align: middle;
+}
+
+.admin-table-panel th:first-child,
+.admin-table-panel td:first-child {
+    padding-left: 27px;
+}
+
+.admin-table-panel th:last-child,
+.admin-table-panel td:last-child {
+    padding-right: 27px;
+}
+
+.admin-table-panel td {
+    color: #2e4d5c;
+    font-size: .78rem;
+}
+
+.admin-table-panel td > strong,
+.admin-table-panel td > small,
+.admin-table-panel time,
+.admin-table-panel time small,
+.admin-table-panel td:nth-child(2) small {
+    display: block;
+}
+
+.admin-table-panel td > strong {
+    color: var(--ink);
+    font-size: .86rem;
+}
+
+.admin-table-panel td > small,
+.admin-table-panel time small,
+.admin-table-panel td:nth-child(2) small {
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: .67rem;
+}
+
+.table-progress {
+    display: grid;
+    gap: 5px;
+    min-width: 116px;
+}
+
+.table-progress span {
+    color: var(--muted);
+    font-size: .67rem;
+}
+
+.table-progress span strong {
+    color: #167359;
+}
+
+.table-progress progress {
+    width: 100%;
+    height: 6px;
+    accent-color: #16886c;
+}
+
+.status-badge {
+    display: inline-block;
+    padding: 5px 9px;
+    border-radius: 20px;
+    background: #e8eef0;
+    color: #49626d;
+    font-size: .64rem;
+    font-weight: 700;
+}
+
+.status-badge.submitted {
+    background: #fff0d9;
+    color: #875617;
+}
+
+.status-badge.approved {
+    background: #dcf2e8;
+    color: #176b56;
+}
+
+.table-action {
+    display: inline-flex;
+    gap: 9px;
+    align-items: center;
+    padding: 8px 11px;
+    border: 1px solid #b9d0d8;
+    border-radius: 7px;
+    background: #fff;
+    font-size: .7rem;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.table-action:hover {
+    border-color: var(--blue);
+    background: #f0f8fa;
+}
+
+.empty-table {
+    padding: 48px !important;
+    text-align: center;
+}
+
+.empty-table span {
+    display: block;
+    margin-top: 5px;
+    color: var(--muted);
+}
+
+.review-edit {
+    display: flex;
+    justify-content: flex-end;
+    padding: 11px 20px;
+    border-top: 1px solid var(--line);
+    background: #fbfcfc;
+}
+
+.review-edit a {
+    font-size: .7rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.sticky-actions {
+    box-shadow: 0 -12px 25px rgba(255, 255, 255, .92);
+}
+
+.sticky-actions .back-action {
+    color: #365963;
+}
+
+.success {
+    border-radius: 0 9px 9px 0;
+}
+
+/* Use the available desktop canvas while retaining a consistent edge gutter. */
+@media (min-width: 761px) {
+    .sap-header,
+    .sap-shell,
+    .sap-footer,
+    .sap-landing-v2 .sap-header,
+    .sap-landing-v2 .sap-shell,
+    .sap-landing-v2 .sap-footer {
+        width: calc(100% - clamp(32px, 4vw, 96px));
+        max-width: none;
+    }
+}
+
+@media (min-width: 1181px) {
+    .workspace:has(.assistant-panel) {
+        grid-template-columns: 220px minmax(0, 1fr) 360px;
+        gap: 28px;
+    }
+}
+
+@media (min-width: 1600px) {
+    .workspace:has(.assistant-panel) {
+        grid-template-columns: 240px minmax(0, 1fr) 390px;
+        gap: 32px;
+    }
+
+    .sap-v2-hero {
+        grid-template-columns: minmax(480px, .82fr) minmax(720px, 1.18fr);
+        gap: clamp(56px, 4vw, 88px);
+    }
+}
+
+@media (max-width: 1000px) {
+    .onboarding-intro,
+    .admin-intro {
+        grid-template-columns: 1fr;
+        gap: 24px;
+    }
+
+    .onboarding-intro ul,
+    .admin-metrics {
+        max-width: 620px;
+    }
+
+    .admin-table-panel table {
+        min-width: 930px;
+    }
+
+    .admin-filters {
+        grid-template-columns: minmax(220px, 1fr) 180px;
+    }
+
+    .admin-filters p {
+        grid-column: 1 / -1;
+        margin: 0;
+    }
+}
+
+@media (max-width: 760px) {
+    .sap-header nav a[href="/sap#decision-model"],
+    .sap-header nav a[href="/sap#resources"] {
+        display: none;
+    }
+
+    .sap-header nav {
+        align-items: center;
+        gap: 8px;
+    }
+
+    .sap-header nav a {
+        font-size: .72rem;
+    }
+
+    .nav-admin {
+        margin-left: auto;
+    }
+
+    .onboarding-intro ul,
+    .admin-metrics {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+    }
+
+    .onboarding-note {
+        align-items: start;
+        flex-direction: column;
+        margin-top: -8px;
+    }
+
+    .created {
+        margin-top: 30px;
+    }
+
+    .access-row,
+    .access-warning,
+    .created-next {
+        grid-template-columns: 1fr;
+        gap: 7px;
+    }
+
+    .copy-status {
+        text-align: left;
+    }
+
+    .admin-intro {
+        padding-top: 30px;
+    }
+
+    .table-scroll {
+        scrollbar-width: thin;
+    }
+
+    .admin-filters {
+        grid-template-columns: 1fr;
+        padding: 16px 20px;
+    }
+
+    .sticky-actions .primary {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 480px) {
+    .sap-header nav a[href="/sap/requirements"]:not(.nav-cta) {
+        display: none;
+    }
+
+    .sap-header nav {
+        justify-content: flex-start;
+    }
+
+    .nav-admin {
+        margin-left: 0;
+    }
+
+    .nav-cta {
+        margin-left: auto;
+    }
+
+    .onboarding-intro ul,
+    .admin-metrics {
+        gap: 6px;
+    }
+
+    .onboarding-intro li,
+    .admin-metrics > div {
+        min-height: 75px;
+        padding: 10px;
+    }
+
+    .onboarding-intro li span,
+    .admin-metrics span {
+        font-size: .6rem;
+    }
+
+    .onboarding-card {
+        padding: 25px 21px;
+    }
+
+    .card-heading {
+        display: grid;
+    }
+
+    .onboarding-card form > .btn,
+    .created-actions .btn {
+        width: 100%;
+    }
+
+    .created-heading {
+        display: grid;
+    }
+
+    .created-check {
+        grid-row: 1;
+        width: 49px;
+        height: 49px;
+    }
+
+    .created-heading > div {
+        grid-row: 2;
+    }
+
+    .access-row > div {
+        align-items: start;
+        flex-direction: column;
+    }
+
+    .sap-login {
+        padding-top: 32px;
+    }
+
+    .sap-login .login-card {
+        padding: 27px 22px;
+    }
+
+    .sap-footer {
+        padding-top: 30px;
+    }
+}
+
+@media print {
+    .created {
+        max-width: none;
+        box-shadow: none;
+    }
+
+    .access-row {
+        break-inside: avoid;
+    }
+}

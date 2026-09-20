@@ -1,6 +1,8 @@
 # Local IDE and build artifacts
 .vs/
 .idea/
+.deploy/
+**/.artifacts/
 **/[Bb]in/
 **/[Oo]bj/
 **/[Dd]ebug/

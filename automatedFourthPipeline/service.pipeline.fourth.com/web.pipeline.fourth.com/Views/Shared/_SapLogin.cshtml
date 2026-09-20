@@ -5,7 +5,7 @@
     <div asp-validation-summary="ModelOnly" class="validation" role="alert"></div>
     <form asp-controller="Access" asp-action="Login" method="post"><input type="hidden" name="returnUrl" value="@ViewData["ReturnUrl"]" />
     <label asp-for="Username"></label><input asp-for="Username" type="text" autocomplete="username" required /><span asp-validation-for="Username" class="validation"></span>
-    <label asp-for="Password"></label><input asp-for="Password" autocomplete="current-password" required /><span asp-validation-for="Password" class="validation"></span>
+    <label asp-for="Password"></label><div class="password-control"><input asp-for="Password" autocomplete="current-password" required /><button type="button" data-password-toggle="Password" aria-label="Show password">Show</button></div><span asp-validation-for="Password" class="validation"></span>
     <label class="check"><input asp-for="RememberMe" />Keep me signed in on this device</label><button class="btn primary" type="submit">Sign in to the control room &rarr;</button></form>
     <p class="login-security">This is your integration portal login, not your Square or SAP password. Square authorisation happens separately on Square.</p></section>
 </section>

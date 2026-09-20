@@ -29,7 +29,6 @@ public sealed class SapAssistantService(HttpClient http, IOptions<SapAssistantOp
 
     public async Task<SapAssistantReply> Ask(SapDiscovery document, int step, SapAssistantRequest request, CancellationToken cancellationToken)
     {
-        if (!IsConfigured) throw new SapAssistantException("The requirements guide is not configured yet. You can continue and save the form normally.", 503);
         request ??= new SapAssistantRequest();
         var message = (request.Message ?? "").Trim();
         if (message.Length is < 2 or > 1500) throw new SapAssistantException("Ask a question between 2 and 1,500 characters.", 400);
@@ -41,6 +40,7 @@ public sealed class SapAssistantService(HttpClient http, IOptions<SapAssistantOp
             throw new SapAssistantException("That question is not available in the current section.", 400);
         if (RequestContainsRestrictedData(request))
             throw new SapAssistantException("Remove passwords, API keys, access tokens, email addresses or phone numbers before asking the requirements guide.", 400);
+        if (!IsConfigured) return SapAssistantContext.Fallback(document, step, request);
         EnforceWorkspaceLimit(document.Id);
 
         var stopwatch = Stopwatch.StartNew();
@@ -180,6 +180,7 @@ public sealed class SapAssistantService(HttpClient http, IOptions<SapAssistantOp
         properties = new
         {
             answer = new { type = "string", description = "Concise guidance grounded in the supplied workspace context." },
+            nextAction = new { type = "string", description = "One short, practical action for a named client role. Empty only when no action is appropriate." },
             findings = new
             {
                 type = "array",
@@ -210,6 +211,6 @@ public sealed class SapAssistantService(HttpClient http, IOptions<SapAssistantOp
             },
             warnings = new { type = "array", items = new { type = "string" } }
         },
-        required = new[] { "answer", "findings", "followUpQuestions", "suggestions", "warnings" }
+        required = new[] { "answer", "nextAction", "findings", "followUpQuestions", "suggestions", "warnings" }
     };
 }

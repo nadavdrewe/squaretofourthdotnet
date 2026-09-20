@@ -11,7 +11,7 @@ $backup = 'C:\Deploy\SquareToFourth\backups\SquareToFourth-' + (Get-Date -Format
 if ([IO.Path]::GetFullPath((Get-Item IIS:\Sites\SquareToFourth).physicalPath) -ne $live) { throw 'Unexpected IIS path.' }
 if (Test-Path -LiteralPath $stage) { throw 'Staging directory already exists.' }
 [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
-foreach ($file in @('web.pipeline.fourth.com.dll','wwwroot\css\sap.css','wwwroot\css\sap-assistant.css','wwwroot\css\sap-form-v3.css','wwwroot\js\sap.js')) {
+foreach ($file in @('web.pipeline.fourth.com.dll','wwwroot\css\sap.css','wwwroot\css\sap-assistant.css','wwwroot\css\sap-form-v3.css','wwwroot\css\sap-final.css','wwwroot\js\sap.js')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $file))) { throw "Missing artifact $file" }
 }
 Get-ChildItem -LiteralPath $live -Filter 'appsettings*.json' -File | Copy-Item -Destination $stage

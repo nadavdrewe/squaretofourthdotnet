@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/css/sap-landing-v2.css" asp-append-version="true" />
 <link rel="stylesheet" href="/css/sap-assistant.css" asp-append-version="true" />
 <link rel="stylesheet" href="/css/sap-form-v3.css" asp-append-version="true" />
+<link rel="stylesheet" href="/css/sap-final.css" asp-append-version="true" />
 </head><body class="@ViewData["BodyClass"]"><a class="skip-link" href="#main-content">Skip to content</a>
 <header class="sap-header"><div class="sap-brand-stack"><a class="sap-brand" href="/sap" aria-label="Square to SAP home"><partial name="_SapBrand" /></a><span>Independent integration discovery workspace</span></div><nav aria-label="Main navigation"><a href="/sap/requirements">Requirements</a><a href="/sap#decision-model">Decision model</a><a href="/sap#resources">Resources</a>@if(User.IsInRole("Administrator")){<a class="nav-admin" href="/sap/admin">Review submissions</a>}else{<a class="nav-admin" href="/Access/Login?returnUrl=%2Fsap%2Fadmin">Operator sign in</a>}<a class="nav-cta" href="/sap/requirements">Start discovery</a></nav></header>
 <main id="main-content" class="sap-shell">@RenderBody()</main>

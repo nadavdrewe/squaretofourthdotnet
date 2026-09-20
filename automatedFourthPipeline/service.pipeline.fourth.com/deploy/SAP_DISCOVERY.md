@@ -7,6 +7,11 @@
 - Existing portal entry: https://squaretofourth.store/sap/requirements
 - Administrator review: https://squaresap.store/sap/admin
 
+The `squaresap.store` host is restricted to the SAP portal, operator sign-in,
+health probes and its static assets. Requests for shared Fourth, OAuth or client
+configuration routes are redirected to `/sap`. The `squaretofourth.store` host
+continues to expose the original integration portal.
+
 This release collects and reviews requirements. It does not implement or enable
 production SAP posting. Exported answers are design inputs, not executable configuration.
 
@@ -63,6 +68,24 @@ C:\Deploy\SquareToFourth\backups\SquareToFourth-20260917-223257.
 
 Run the smoke script only when creating another test workspace is intended. Keep
 normal database backups: application-file rollback does not restore database data.
+
+## Guided choices (schema 5)
+
+Deployed release: `sap-20260920-13`. Pre-release server application backup:
+`C:\Deploy\SquareToFourth\backups\SquareToFourth-20260920-052129`.
+
+- Constrained SAP, posting, inventory, sales-detail and finance decisions use
+  dropdowns; questions that require mappings, lists, owners or policy detail remain
+  free text.
+- Flexible dropdowns expose `Other - please specify` and a conditional required
+  text field. Both values are saved, audited, validated and exported.
+- Nested conditions are transitive: an Other detail cannot remain active after its
+  parent question becomes irrelevant.
+- Legacy free-text values are migrated losslessly to Other plus their original detail
+  when an existing draft is resumed; historical revisions remain unchanged.
+- Sixty-two SAP-focused tests, the public-host smoke suite and desktop/mobile browser
+  checks passed. The browser checks cover custom values, nested conditions and
+  horizontal overflow at 1600px and 390px.
 
 ## Requirements refinement (schema 2)
 
