@@ -22,7 +22,7 @@
         <p>@d.Contact &middot; @d.Email</p>
     </div>
     <div class="workspace-status">
-        <span class="pill">@d.Status &middot; v@(d.Revision)</span>
+        <span class="pill">@(d.IsDemo ? "Demo · " : "")@d.Status &middot; v@(d.Revision)</span>
         <strong>@answered of @applicable.Length required decisions saved</strong>
         <progress value="@answered" max="@Math.Max(applicable.Length, 1)" aria-label="Required answers completed"></progress>
         <small>Last saved @d.UpdatedUtc.ToString("dd MMM yyyy, HH:mm 'UTC'")</small>

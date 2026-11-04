@@ -56,6 +56,14 @@ namespace web.pipeline.fourth.com
                 .ValidateOnStart();
             services.AddOptions<SapAssistantOptions>()
                 .Bind(Configuration.GetSection("SapAssistant"));
+            services.AddOptions<SapDemoAccessOptions>()
+                .Bind(Configuration.GetSection("SapDemoAccess"))
+                .Validate(options => !options.Enabled ||
+                                     (!string.IsNullOrWhiteSpace(options.CodeHash) &&
+                                      options.CodeHash.Length == 64 &&
+                                      options.CodeHash.All(Uri.IsHexDigit)),
+                    "SapDemoAccess:CodeHash must be a SHA-256 hash represented as 64 hexadecimal characters when demo access is enabled.")
+                .ValidateOnStart();
 
             services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
                 .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>

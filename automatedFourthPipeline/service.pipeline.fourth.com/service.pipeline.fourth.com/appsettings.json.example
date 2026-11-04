@@ -1,0 +1,11 @@
+{
+  "ConnectionStrings": {
+    "FourthSalesPipelineContext": ""
+  },
+  "Logging": {
+    "LogLevel": {
+      "Default": "Warning"
+    }
+  },
+  "LoggingTableName": "Logs"
+}

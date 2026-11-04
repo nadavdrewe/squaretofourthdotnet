@@ -91,6 +91,17 @@ Deployed release: `sap-20260920-13`. Pre-release server application backup:
   checks passed. The browser checks cover custom values, nested conditions and
   horizontal overflow at 1600px and 390px.
 
+## Reusable demo access
+
+Deployed release: `sap-20260920-15`. Pre-release server application backup:
+`C:\Deploy\SquareToFourth\backups\SquareToFourth-20260920-205511`.
+
+Demo code: `SQUARE`. It is accepted only on the `squaresap.store` host and can be
+reused to create clearly marked demo workspaces. Standard six-letter client access
+codes remain single-use. Demo users still receive a unique private resume code for
+each workspace. Use sample information only; never enter client credentials or
+confidential data into a demo workspace.
+
 ## Requirements refinement (schema 2)
 
 Deployed release: sap-20260917-03. Pre-release server application backup:

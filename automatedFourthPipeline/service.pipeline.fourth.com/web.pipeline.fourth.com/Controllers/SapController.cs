@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using web.pipeline.fourth.com.Models;
 using web.pipeline.fourth.com.Services;
 
@@ -18,7 +19,7 @@ namespace web.pipeline.fourth.com.Controllers;
 
 [Route("sap")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class SapController(SapDiscoveryStore store, SapAssistantService assistant, IDataProtectionProvider protection) : Controller
+public sealed class SapController(SapDiscoveryStore store, SapAssistantService assistant, IDataProtectionProvider protection, IOptions<SapDemoAccessOptions> demoAccess) : Controller
 {
     readonly IDataProtector protector = protection.CreateProtector("SapDiscovery.Access.v1");
     static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value ?? "")));
@@ -48,9 +49,14 @@ public sealed class SapController(SapDiscoveryStore store, SapAssistantService a
         if (!SapAccessCodeRules.IsValid(accessCode))
             ModelState.AddModelError("", "Enter the valid six-letter access code issued by the integration team.");
         if (!ModelState.IsValid) return View("Start");
-        var d = new SapDiscovery { Company = company.Trim(), Contact = contact.Trim(), Email = email.Trim() };
+        var isDemo = SapHostRouting.IsSapHost(Request.Host) && demoAccess.Value.Matches(accessCode);
+        var d = new SapDiscovery { Company = company.Trim(), Contact = contact.Trim(), Email = email.Trim(), IsDemo = isDemo };
         var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        if (!await store.Create(d, Hash(secret), accessCode))
+        if (isDemo)
+        {
+            await store.CreateDemo(d, Hash(secret));
+        }
+        else if (!await store.Create(d, Hash(secret), accessCode))
         {
             ModelState.AddModelError("", "That six-letter access code is invalid or has already been used.");
             return View("Start");

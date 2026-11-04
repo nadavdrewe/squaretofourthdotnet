@@ -15,6 +15,7 @@ public sealed class SapDiscovery
     public string Contact { get; set; } = "";
     public string Email { get; set; } = "";
     public string Status { get; set; } = "Draft";
+    public bool IsDemo { get; set; }
     public int Revision { get; set; }
     public int LastStep { get; set; }
     public Dictionary<string, string> Answers { get; set; } = new();

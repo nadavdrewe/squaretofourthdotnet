@@ -46,6 +46,16 @@ public sealed class SapDiscoveryStore(IConfiguration configuration)
         await transaction.CommitAsync();
         return true;
     }
+    public async Task CreateDemo(SapDiscovery document, string hash)
+    {
+        await using var connection = await Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO SapDiscoveryDocuments(Id,AccessHash,Revision,DocumentJson,UpdatedUtc) VALUES (@id,@hash,0,@json,SYSUTCDATETIME())";
+        command.Parameters.AddWithValue("@id", document.Id);
+        command.Parameters.AddWithValue("@hash", hash);
+        command.Parameters.AddWithValue("@json", JsonSerializer.Serialize(document));
+        await command.ExecuteNonQueryAsync();
+    }
     public async Task<string> GenerateAccessCode(string createdBy, string note)
     {
         await using var connection = await Open();

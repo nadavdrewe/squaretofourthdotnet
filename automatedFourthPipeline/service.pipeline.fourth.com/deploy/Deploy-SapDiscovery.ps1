@@ -14,7 +14,12 @@ if (Test-Path -LiteralPath $stage) { throw 'Staging directory already exists.' }
 foreach ($file in @('web.pipeline.fourth.com.dll','wwwroot\css\sap.css','wwwroot\css\sap-assistant.css','wwwroot\css\sap-form-v3.css','wwwroot\css\sap-final.css','wwwroot\js\sap.js')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $file))) { throw "Missing artifact $file" }
 }
+$releaseSettings = Get-Content -LiteralPath (Join-Path $stage 'appsettings.json') -Raw | ConvertFrom-Json
 Get-ChildItem -LiteralPath $live -Filter 'appsettings*.json' -File | Copy-Item -Destination $stage
+$stagedSettingsPath = Join-Path $stage 'appsettings.json'
+$stagedSettings = Get-Content -LiteralPath $stagedSettingsPath -Raw | ConvertFrom-Json
+$stagedSettings | Add-Member -NotePropertyName SapDemoAccess -NotePropertyValue $releaseSettings.SapDemoAccess -Force
+$stagedSettings | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $stagedSettingsPath -Encoding utf8
 Copy-Item -LiteralPath "$live\web.config" -Destination "$stage\web.config" -Force
 
 # Schema additions are isolated from the existing pipeline and OAuth tables.

@@ -1,0 +1,38 @@
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "",
+    "FourthSalesPipelineContext": "",
+    "LightspeedOauthContext": ""
+  },
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft": "Warning",
+      "Microsoft.Hosting.Lifetime": "Information"
+    }
+  },
+  "AllowedHosts": "*",
+  "SapAssistant": {
+    "Enabled": false,
+    "ApiKey": "",
+    "Model": "gpt-5.6-luna",
+    "MaxOutputTokens": 1000,
+    "DailyWorkspaceRequestLimit": 40
+  },
+  "SapDemoAccess": {
+    "Enabled": true,
+    "CodeHash": "CB00963DC9D7E4036A325933D6867C403D96CC6FCE45FDAED9EFE107F50EED84"
+  },
+  "SquareOAuth": {
+    "Sandbox": {
+      "ClientId": "",
+      "ClientSecret": "",
+      "RedirectUri": "https://squaretofourth.store/oauthredirect/accept"
+    },
+    "Production": {
+      "ClientId": "",
+      "ClientSecret": "",
+      "RedirectUri": "https://squaretofourth.store/oauthredirect/accept"
+    }
+  }
+}

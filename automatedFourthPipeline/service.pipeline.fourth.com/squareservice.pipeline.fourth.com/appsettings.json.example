@@ -1,0 +1,52 @@
+{
+  "ConnectionStrings": {
+    "FourthSalesPipelineContext": ""
+  },
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft": "Warning",
+      "Microsoft.Hosting.Lifetime": "Information"
+    }
+  },
+  "SquareToFourthSales": {
+    "CronExpression": "0 0 11 * * ?",
+    "CsvOutputDirectory": "C:\\FourthPipeline\\SquareToFourthSales",
+    "UploadToFourth": false
+  },
+  "SquareToFourthTimesheets": {
+    "XmlOutputDirectory": "C:\\FourthPipeline\\SquareToFourthTimesheets",
+    "UploadToFourth": false,
+    "XmlEndpoint": "",
+    "EmployeeNumberMappings": {
+    },
+    "LocationEmployeeNumberMappings": {
+    }
+  },
+  "PipelineAlerts": {
+    "Enabled": false,
+    "ToAddress": "nadavdrewe@gmail.com",
+    "FromAddress": "",
+    "Smtp": {
+      "Host": "",
+      "Port": 587,
+      "EnableSsl": true,
+      "Username": "",
+      "Password": "",
+      "UseDefaultCredentials": false
+    }
+  },
+  "Serilog": {
+    "MinimumLevel": "Information",
+    "WriteTo": [
+      {
+        "Name": "MSSqlServer",
+        "Args": {
+          "connectionString": "",
+          "tableName": "Log",
+          "autoCreateSqlTable": true
+        }
+      }
+    ]
+  }
+}

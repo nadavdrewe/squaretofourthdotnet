@@ -8,6 +8,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$testCompany = 'DEPLOYMENT TEST SAP 20260920'
 function Fetch([string]$path) { Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + $path) -WebSession $session -TimeoutSec 30 }
 function Token($response) {
     $match = [regex]::Match($response.Content, 'name="__RequestVerificationToken"[^>]*value="([^"]+)"')
@@ -33,7 +34,7 @@ $invalidCode = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/require
 Assert ($invalidCode.Content.Contains('invalid or has already been used') -and -not $invalidCode.Content.Contains('project-reference')) 'Workspace creation rejects an unissued access code'
 $start = Fetch '/sap/requirements'
 $created = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/requirements') -Method Post -WebSession $session -Body @{
-    __RequestVerificationToken = (Token $start); accessCode = $AccessCode.ToUpperInvariant(); company = 'DEPLOYMENT TEST SAP 20260920'; contact = 'Integration test'; email = 'integration-test@example.invalid'
+    __RequestVerificationToken = (Token $start); accessCode = $AccessCode.ToUpperInvariant(); company = $testCompany; contact = 'Integration test'; email = 'integration-test@example.invalid'
 }
 $idMatch = [regex]::Match($created.Content, '<code\s+id="project-reference">([A-Fa-f0-9]+)</code>')
 $secretMatch = [regex]::Match($created.Content, '<code\s+id="private-access-code">([A-Fa-f0-9]+)</code>')
@@ -137,7 +138,7 @@ Assert ($wrongCode.Content.Contains('reference or access code is incorrect')) 'I
 $resumed = Invoke-WebRequest -UseBasicParsing -Uri ($BaseUrl + '/sap/resume') -Method Post -WebSession $session -Body @{
     __RequestVerificationToken=(Token $resume); reference=$id.ToUpperInvariant(); code=$secret.ToLowerInvariant()
 }
-Assert ($resumed.Content.Contains('DEPLOYMENT TEST SAP 20260917') -and $resumed.Content.Contains('Submitted')) 'Fresh session resumes persisted answers with code'
+Assert ($resumed.Content.Contains($testCompany) -and $resumed.Content.Contains('Submitted')) 'Fresh session resumes persisted answers with code'
 Assert ($resumed.Content.Contains('Review the decisions, not just the fields.')) 'Resume returns to last saved review section'
 $restored = (Fetch ($prefix + '/export/json')).Content | ConvertFrom-Json
 Assert ($restored.document.Revision -eq $export.document.Revision) 'Resume does not change the saved revision'
