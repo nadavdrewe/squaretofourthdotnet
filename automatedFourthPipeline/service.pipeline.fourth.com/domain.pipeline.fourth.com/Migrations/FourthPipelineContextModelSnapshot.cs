@@ -170,8 +170,15 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.Property<bool>("Active")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("MappingsConfirmed")
+                        .HasColumnType("bit");
+
                     b.Property<string>("RevenueCenter")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("RevenueCenterDescription")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
 
                     b.Property<int>("RevenueCenterMappingType")
                         .HasColumnType("int");
@@ -196,6 +203,38 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.HasIndex("StoreIntegrationId");
 
                     b.ToTable("FourthSalesApiStoreConfig");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.Configs.Store.FourthWorkforceStoreConfig", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("LocationCode")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int>("StoreIntegrationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("WhenCreatedUTC")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("WhenUpdatedUTC")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreIntegrationId")
+                        .IsUnique();
+
+                    b.ToTable("FourthWorkforceStoreConfigs");
                 });
 
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Configs.Store.LightspeedRestoStoreConfig", b =>
@@ -294,6 +333,64 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.ToTable("SquareStoreConfigs");
                 });
 
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.Credentials.BackupCredential", b =>
+                {
+                    b.Property<int>("CredentialId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AccessTokenExpiresAt")
+                        .HasMaxLength(48)
+                        .HasColumnType("nvarchar(48)");
+
+                    b.Property<DateTime>("BackedUpAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ConsentStartedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EncryptedAccessToken")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("EncryptedRefreshToken")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<bool?>("IncludesAttendance")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IncludesInventory")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("MerchantId")
+                        .IsRequired()
+                        .HasMaxLength(191)
+                        .HasColumnType("nvarchar(191)");
+
+                    b.Property<string>("SquareClientId")
+                        .HasMaxLength(191)
+                        .HasColumnType("nvarchar(191)");
+
+                    b.Property<int>("SquareOAuthApplicationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CredentialId");
+
+                    b.HasIndex("BrandId");
+
+                    b.HasIndex("SquareOAuthApplicationId", "Environment", "MerchantId", "ConsentStartedAtUtc");
+
+                    b.ToTable("BackupCredentials");
+                });
+
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Credentials.BaseCredential", b =>
                 {
                     b.Property<int>("Id")
@@ -357,6 +454,71 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.HasIndex("StoreId");
 
                     b.ToTable("CredentialsPool");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.Credentials.SquareConnectionInvite", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ApplicationClientId")
+                        .IsRequired()
+                        .HasMaxLength(191)
+                        .HasColumnType("nvarchar(191)");
+
+                    b.Property<int>("ApplicationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("ExpectedMerchantId")
+                        .HasMaxLength(191)
+                        .HasColumnType("nvarchar(191)");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IncludeAttendance")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("RedeemedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RedirectUri")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("RevokedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApplicationId");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("BrandId", "Id");
+
+                    b.ToTable("SquareConnectionInvites");
                 });
 
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Credentials.SquareOAuthApplication", b =>
@@ -757,6 +919,523 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.ToTable("PipelineRunRecords");
                 });
 
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosGatewayConnection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ApprovalReference")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ApprovedMappingSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("EncryptedPassword")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("FilesUrl")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("SiteLocationCode")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime>("StagedAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("StoreIntegrationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TokenUrl")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreIntegrationId", "Environment")
+                        .IsUnique();
+
+                    b.ToTable("PosGatewayConnections");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosSalesReview", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("ChangelogNote")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Decision")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FourthReference")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SubmissionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubmissionId", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("PosSalesReviews");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosSalesSubmission", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ClaimedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("FourthSiteCode")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<string>("GatewayOrigin")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<int?>("HttpStatusCode")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("OutcomeAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("PayloadBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PayloadSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("PeriodEndUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("PeriodStartUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("RowCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SquareLocationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<int>("StoreIntegrationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("TradingDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreIntegrationId", "TradingDate")
+                        .IsUnique();
+
+                    b.HasIndex("BrandId", "SquareLocationId", "TradingDate")
+                        .IsUnique();
+
+                    b.ToTable("PosSalesSubmissions");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceCheckpoint", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CompletedThroughUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LocationTimezone")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SquareEnvironment")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("SquareLocationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("SquareMerchantId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int?>("SquareOAuthApplicationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StoreIntegrationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreIntegrationId")
+                        .IsUnique();
+
+                    b.ToTable("SquareAttendanceCheckpoints");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceDeletion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("MerchantId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("OAuthApplicationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("TimecardId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BrandId", "EventId")
+                        .IsUnique();
+
+                    b.HasIndex("BrandId", "TimecardId");
+
+                    b.ToTable("SquareAttendanceDeletions");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceRefreshRequest", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("MerchantId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTime?>("NextAttemptAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("OAuthApplicationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTimeOffset?>("SourceUpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("SourceVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SquareLocationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("TimecardId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BrandId", "EventId")
+                        .IsUnique();
+
+                    b.HasIndex("BrandId", "OAuthApplicationId", "MerchantId", "SquareLocationId", "ProcessedAtUtc");
+
+                    b.ToTable("SquareAttendanceRefreshRequests");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceRevision", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CheckpointId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ObservationJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("ObservedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PayloadSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Readiness")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<bool>("RevisionConflict")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("RevisionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("SourceUpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("SourceVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TimecardId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CheckpointId", "TimecardId", "RevisionNumber")
+                        .IsUnique();
+
+                    b.ToTable("SquareAttendanceRevisions");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareOAuthRevocation", b =>
+                {
+                    b.Property<int>("OAuthApplicationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Environment")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("MerchantKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("RevokedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("OAuthApplicationId", "Environment", "MerchantKey");
+
+                    b.ToTable("SquareOAuthRevocations");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareRefundCheckpoint", b =>
+                {
+                    b.Property<int>("StoreIntegrationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CompletedThroughUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("RevisionToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SquareLocationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("SquareMerchantId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("StoreIntegrationId");
+
+                    b.ToTable("SquareRefundCheckpoints");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareRefundObservation", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Conflict")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)");
+
+                    b.Property<DateTime?>("FirstCompletionObservedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastCheckedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("MinorUnits")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OrderId")
+                        .HasMaxLength(192)
+                        .HasColumnType("nvarchar(192)");
+
+                    b.Property<string>("PaymentId")
+                        .HasMaxLength(192)
+                        .HasColumnType("nvarchar(192)");
+
+                    b.Property<string>("RefundId")
+                        .IsRequired()
+                        .HasMaxLength(192)
+                        .HasColumnType("nvarchar(192)");
+
+                    b.Property<DateTime>("SquareCreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("SquareUpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int>("StoreIntegrationId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StoreIntegrationId", "RefundId")
+                        .IsUnique();
+
+                    b.HasIndex("StoreIntegrationId", "Status", "LastCheckedAtUtc");
+
+                    b.ToTable("SquareRefundObservations");
+                });
+
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Store", b =>
                 {
                     b.Property<int>("Id")
@@ -820,6 +1499,31 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.ToTable("StoreIntegrations");
                 });
 
+            modelBuilder.Entity("domain.pipeline.fourth.com.Models.SquareSellerProfile", b =>
+                {
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Environment")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("MerchantId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("BusinessName")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<DateTime>("VerifiedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("BrandId", "Environment", "MerchantId");
+
+                    b.ToTable("SquareSellerProfiles");
+                });
+
             modelBuilder.Entity("com.fourth.pipeline.pos.Model.RevenueCenterCategoryMapping", b =>
                 {
                     b.HasOne("data.pipeline.fourth.com.Models.Configs.Store.FourthSalesApiStoreConfig", null)
@@ -860,6 +1564,17 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.Navigation("StoreIntegration");
                 });
 
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.Configs.Store.FourthWorkforceStoreConfig", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.StoreIntegration", "StoreIntegration")
+                        .WithOne("FourthWorkforceStoreConfig")
+                        .HasForeignKey("data.pipeline.fourth.com.Models.Configs.Store.FourthWorkforceStoreConfig", "StoreIntegrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("StoreIntegration");
+                });
+
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Configs.Store.LightspeedRestoStoreConfig", b =>
                 {
                     b.HasOne("data.pipeline.fourth.com.Models.StoreIntegration", "StoreIntegration")
@@ -893,6 +1608,15 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.Navigation("StoreIntegration");
                 });
 
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.Credentials.BackupCredential", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.Brand", null)
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Credentials.BaseCredential", b =>
                 {
                     b.HasOne("data.pipeline.fourth.com.Models.Brand", "Brand")
@@ -908,6 +1632,21 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.Navigation("Store");
                 });
 
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.Credentials.SquareConnectionInvite", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.Credentials.SquareOAuthApplication", null)
+                        .WithMany()
+                        .HasForeignKey("ApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("data.pipeline.fourth.com.Models.Brand", null)
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Mappings.SquareEmployeeMapping", b =>
                 {
                     b.HasOne("data.pipeline.fourth.com.Models.StoreIntegration", "StoreIntegration")
@@ -917,6 +1656,81 @@ namespace domain.pipeline.fourth.com.Migrations
                         .IsRequired();
 
                     b.Navigation("StoreIntegration");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosGatewayConnection", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.StoreIntegration", "StoreIntegration")
+                        .WithMany()
+                        .HasForeignKey("StoreIntegrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("StoreIntegration");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosSalesReview", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.PosSalesSubmission", "Submission")
+                        .WithMany()
+                        .HasForeignKey("SubmissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Submission");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosSalesSubmission", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.StoreIntegration", "StoreIntegration")
+                        .WithMany()
+                        .HasForeignKey("StoreIntegrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("StoreIntegration");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceCheckpoint", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.StoreIntegration", "StoreIntegration")
+                        .WithMany()
+                        .HasForeignKey("StoreIntegrationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("StoreIntegration");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceRevision", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.SquareAttendanceCheckpoint", "Checkpoint")
+                        .WithMany()
+                        .HasForeignKey("CheckpointId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Checkpoint");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareRefundCheckpoint", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.StoreIntegration", "StoreIntegration")
+                        .WithMany()
+                        .HasForeignKey("StoreIntegrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("StoreIntegration");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareRefundObservation", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.SquareRefundCheckpoint", null)
+                        .WithMany()
+                        .HasForeignKey("StoreIntegrationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Store", b =>
@@ -967,6 +1781,8 @@ namespace domain.pipeline.fourth.com.Migrations
             modelBuilder.Entity("data.pipeline.fourth.com.Models.StoreIntegration", b =>
                 {
                     b.Navigation("FourthSalesApiStoreConfigs");
+
+                    b.Navigation("FourthWorkforceStoreConfig");
 
                     b.Navigation("LightspeedRestoStoreConfig");
 

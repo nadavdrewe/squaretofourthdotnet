@@ -34,10 +34,10 @@ namespace web.pipeline.fourth.com.Controllers
         { _context = context; _users = users; _options = options.Value; _email = email; _logger = logger; }
 
         [HttpGet]
-        public IActionResult Index()
+        public IActionResult Index([FromQuery(Name = "invite")] string invite = null)
         {
             ViewData["OnboardingEnabled"] = _options.Enabled;
-            return View(new PublicOnboardingInputModel());
+            return View(new PublicOnboardingInputModel { InviteLinkId = invite });
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -45,10 +45,10 @@ namespace web.pipeline.fourth.com.Controllers
         {
             ViewData["OnboardingEnabled"] = _options.Enabled;
             if (!_options.Enabled) return View("Index", input);
-            var invite = await FindUsableInviteAsync(input.SetupKey);
+            var invite = await FindUsableInviteAsync(input.SetupKey, input.InviteLinkId);
             if (invite == null)
             {
-                ModelState.AddModelError(nameof(input.SetupKey), "That invitation phrase is invalid, expired, revoked, or already used.");
+                ModelState.AddModelError(nameof(input.SetupKey), "That code does not match this invitation, or the invitation has expired, been revoked, or already been used.");
                 return View("Index", input);
             }
             input.ClientName = invite.CustomerName == "Unassigned customer" ? null : invite.CustomerName;
@@ -66,7 +66,7 @@ namespace web.pipeline.fourth.com.Controllers
             if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(input.Email)) ModelState.AddModelError(nameof(input.Email), "Enter a valid email address.");
             ViewData["OnboardingEnabled"] = _options.Enabled;
             if (!ModelState.IsValid) return View(input);
-            var invite = await FindValidInviteAsync(input.SetupKey, input.Email);
+            var invite = await FindValidInviteAsync(input.SetupKey, input.Email, input.InviteLinkId);
             if (invite == null) { ModelState.AddModelError(nameof(input.SetupKey), "The setup key is invalid, expired, already used, or assigned to a different email."); return View(input); }
             if (await _users.FindByEmailAsync(input.Email) != null) { ModelState.AddModelError(nameof(input.Email), "That email already has access. Sign in instead."); return View(input); }
 
@@ -111,23 +111,28 @@ namespace web.pipeline.fourth.com.Controllers
             }
         }
 
-        private async Task<CustomerOnboardingInvite> FindValidInviteAsync(string value, string email)
+        private async Task<CustomerOnboardingInvite> FindValidInviteAsync(string value, string email, string linkId)
         {
-            var invite = await FindUsableInviteAsync(value);
+            var invite = await FindUsableInviteAsync(value, linkId);
             if (invite == null || (invite.Email != null && invite.Email != email)) return null;
             return invite;
         }
 
-        private async Task<CustomerOnboardingInvite> FindUsableInviteAsync(string value)
+        private async Task<CustomerOnboardingInvite> FindUsableInviteAsync(string value, string linkId)
         {
-            if (string.IsNullOrWhiteSpace(value)) return null;
-            var normalized = CustomerOnboardingInvitesController.NormalizePhrase(value);
-            var hash = CustomerOnboardingInvitesController.Hash(normalized);
-            var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(value) || value.Length > 200) return null;
             var now = DateTime.UtcNow;
-            return await _context.CustomerOnboardingInvites.SingleOrDefaultAsync(x =>
-                (x.KeyHash == hash || x.KeyHash == legacyHash) && x.Active && x.UseCount < x.MaxUses &&
-                (!x.ExpiresAtUTC.HasValue || x.ExpiresAtUTC > now));
+            var usable = _context.CustomerOnboardingInvites.Where(x =>
+                x.Active && x.UseCount < x.MaxUses && (!x.ExpiresAtUTC.HasValue || x.ExpiresAtUTC > now));
+            if (linkId != null)
+            {
+                if (linkId.Length != 32 || !linkId.All(c => char.IsAsciiHexDigitLower(c))) return null;
+                var linkedHash = CustomerOnboardingInvitesController.HashForLink(linkId, value);
+                return await usable.SingleOrDefaultAsync(x => x.KeyHash == linkedHash);
+            }
+            var hash = CustomerOnboardingInvitesController.Hash(value);
+            var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+            return await usable.SingleOrDefaultAsync(x => x.KeyHash == hash || x.KeyHash == legacyHash);
         }
         private static string CreatePassword() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(18)).Replace("+", "A").Replace("/", "b").Replace("=", "9");
         private async Task SignInAsync(IdentityUser user, string email)

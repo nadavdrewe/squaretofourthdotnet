@@ -1,0 +1,28 @@
+@model data.pipeline.fourth.com.Models.Configs.Store.FourthWorkforceStoreConfig
+@{
+    ViewData["Title"] = "Workforce location mapping";
+}
+<h1>Workforce location mapping</h1>
+<p>Store integration #@Model.StoreIntegrationId. Enter the workforce / T&amp;A location code confirmed by Fourth. It may differ from the sales site code.</p>
+<p class="text-muted">This configures the location only. It does not validate the T&amp;A API contract or enable uploads.</p>
+@if (TempData["Success"] is string success)
+{
+    <div class="alert alert-success" role="status">@success</div>
+}
+<form asp-action="Workforce" method="post" class="col-md-6">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <input type="hidden" asp-for="StoreIntegrationId" />
+    <div class="form-group">
+        <label asp-for="LocationCode"></label>
+        <input asp-for="LocationCode" class="form-control" maxlength="255" />
+        <span asp-validation-for="LocationCode" class="text-danger"></span>
+    </div>
+    <div class="form-group form-check">
+        <label class="form-check-label"><input asp-for="Active" class="form-check-input" /> @Html.DisplayNameFor(x => x.Active)</label>
+    </div>
+    <button type="submit" class="btn btn-primary">Save workforce mapping</button>
+    <a asp-action="Index" class="btn btn-outline-secondary">Back to sales mappings</a>
+</form>
+@section Scripts {
+    @{ await Html.RenderPartialAsync("_ValidationScriptsPartial"); }
+}

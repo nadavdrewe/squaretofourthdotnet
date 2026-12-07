@@ -38,3 +38,25 @@ body { color: var(--sf-ink); background: var(--sf-paper); }
 .btn-primary:hover, .btn-success:hover, .btn-secondary:hover, .btn-dark:hover { background: #262626 !important; border-color: #262626 !important; }
 .badge-success, .sf-status-live { color: #000 !important; background: #e8e8e8 !important; }
 .content-wrapper a:not(.btn) { color: #000; text-decoration: underline; text-underline-offset: 2px; }
+
+/* The theme reserves 64px above the sidebar and page content. Keep both
+   halves of the fixed header in that row, even when the sidebar changes width. */
+.container-scroller > .navbar.fixed-top {
+    height: 64px;
+    min-height: 64px;
+    flex-wrap: nowrap;
+}
+.container-scroller > .navbar .navbar-brand-wrapper,
+.container-scroller > .navbar .navbar-menu-wrapper { height: 100%; }
+.container-scroller > .navbar .navbar-menu-wrapper {
+    flex: 1 1 0%;
+    width: auto;
+    min-width: 0;
+    box-shadow: none;
+}
+.container-scroller .main-panel :target,
+.container-scroller .main-panel:target { scroll-margin-top: 76px; }
+@media (max-width: 991px) {
+    .container-scroller > .navbar [data-toggle="minimize"] { display: none; }
+    .container-scroller > .navbar .navbar-menu-wrapper { padding-inline: 8px; }
+}

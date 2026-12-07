@@ -14,8 +14,10 @@ using Square;
 // Square v43 - models in root namespace
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -41,16 +43,16 @@ namespace domain.pipeline.fourth.com.Services.Square
         public IList<SquareLocationSalesDataset> _squareLocationDatasets { get; private set; } = new List<SquareLocationSalesDataset>();
         public SquareBrandSalesDataset _squareBrandSalesDataset { get; set; }
 
-        public SquareToFourthCSVGenerator(string squareToken, string squareBaseUrl = null)
+        public SquareToFourthCSVGenerator(string squareToken, string squareBaseUrl = null, HttpClient salesHttpClient = null)
         {
             _squareToken = squareToken;
 
             //move to DI
-            v2ordersService = new OrdersService(_squareToken, squareBaseUrl);
-            paymentsService = new PaymentsService(_squareToken, squareBaseUrl);
-            refundsService = new RefundsService(_squareToken, squareBaseUrl);
-            employeesService = new EmployeesService(_squareToken, squareBaseUrl);
-            catalogService = new CatalogService(_squareToken, squareBaseUrl);
+            v2ordersService = new OrdersService(_squareToken, squareBaseUrl, salesHttpClient);
+            paymentsService = new PaymentsService(_squareToken, squareBaseUrl, salesHttpClient);
+            refundsService = new RefundsService(_squareToken, squareBaseUrl, salesHttpClient);
+            employeesService = new EmployeesService(_squareToken, squareBaseUrl, salesHttpClient);
+            catalogService = new CatalogService(_squareToken, squareBaseUrl, salesHttpClient);
         }
 
 
@@ -87,7 +89,8 @@ namespace domain.pipeline.fourth.com.Services.Square
         /// </summary>
         /// <param name="startUTC"></param>
         /// <param name="endUTC"></param>
-        public async Task<DataGatherResultAndException> GatherDataForLocation(DateTime startUTC, DateTime endUTC, Location location)
+        public async Task<DataGatherResultAndException> GatherDataForLocation(DateTime startUTC, DateTime endUTC, Location location,
+            SquareSalesTradingClock tradingClock = null, bool keepEmptyForAudit = false)
         {
 
             //Now create dataset from Square
@@ -95,21 +98,43 @@ namespace domain.pipeline.fourth.com.Services.Square
             try
             {
                 dataSet.Location = location;
+                dataSet.TradingClock = tradingClock ?? new SquareSalesTradingClock(location.Timezone);
+                // Legacy manual callers supplied UTC clock values with Kind.Unspecified.
+                startUTC = startUTC.Kind == DateTimeKind.Local ? startUTC.ToUniversalTime() : DateTime.SpecifyKind(startUTC, DateTimeKind.Utc);
+                endUTC = endUTC.Kind == DateTimeKind.Local ? endUTC.ToUniversalTime() : DateTime.SpecifyKind(endUTC, DateTimeKind.Utc);
+                if (startUTC >= endUTC)
+                    throw new ArgumentException("The sales window must start before it ends.");
                 //get all the data and fill the dataset
-                dataSet.orders = await v2ordersService.GetOrdersForLocationByDateTimeUTC(location.Id, startUTC, endUTC);
-                if (dataSet.orders == null)
+                dataSet.orders = await v2ordersService.GetOrdersForLocationByDateTimeUTC(location.Id, startUTC, endUTC)
+                    ?? Array.Empty<Order>();
+                dataSet.orders = dataSet.orders.Where(order =>
                 {
-                    return new DataGatherResultAndException
-                    {
-                        DataGatherResult = DataGatherResult.OrderEmpty
-                    };
-                }
+                    if (order.LocationId != location.Id || order.State != OrderState.Completed)
+                        throw new InvalidOperationException("Square returned an order outside the selected location or completed state.");
+                    var closedUtc = SquareSalesTradingClock.ParseInstant(order.ClosedAt).UtcDateTime;
+                    return closedUtc >= startUTC && closedUtc < endUTC;
+                }).ToList();
 
                 //get V2 payments for the location
-                var paymentsResults = await paymentsService.GetPaymentsForLocationByDateTimeUTC(location.Id, startUTC, endUTC);
-                dataSet.paymentsForOrders = paymentsResults;
-
-                var refundsResults = await refundsService.GetRefundsForLocationByDateTimeUTC(location.Id, startUTC, endUTC);
+                var payments = (await paymentsService.GetPaymentsForLocationByDateTimeUTC(location.Id, startUTC, endUTC)).ToList();
+                var refundsResults = (await refundsService.GetRefundsForLocationByDateTimeUTC(location.Id, startUTC, endUTC)).ToList();
+                var knownPayments = payments.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+                var linkedPaymentIds = dataSet.orders.Where(x => x.State == OrderState.Completed)
+                    .SelectMany(x => x.Tenders ?? Array.Empty<Tender>()).Select(x => x.PaymentId)
+                    .Concat(refundsResults.Where(x => x.Status == "COMPLETED" && x.AmountMoney?.Amount > 0).Select(x => x.PaymentId));
+                foreach (var paymentId in linkedPaymentIds.Where(x => !string.IsNullOrWhiteSpace(x)))
+                    if (knownPayments.Add(paymentId))
+                        payments.Add(await paymentsService.GetPaymentByIdAsync(paymentId));
+                var refundsByOrder = refundsResults.Where(x => !string.IsNullOrWhiteSpace(x.OrderId))
+                    .ToLookup(x => x.OrderId, StringComparer.Ordinal);
+                var paymentsById = payments.ToLookup(x => x.Id, StringComparer.Ordinal);
+                dataSet.orders = dataSet.orders.Where(order =>
+                {
+                    if (!SquareRefundOrderSelection.IsSeparateAmountRefund(order, refundsByOrder, paymentsById)) return true;
+                    dataSet.SeparateAmountRefundOrders++;
+                    return false;
+                }).ToList();
+                dataSet.paymentsForOrders = payments;
                 dataSet.refundsForOrders = refundsResults;
 
             }
@@ -123,6 +148,17 @@ namespace domain.pipeline.fourth.com.Services.Square
                 };
             }
 
+            if (!dataSet.orders.Any() && !dataSet.refundsForOrders.Any())
+            {
+                if (keepEmptyForAudit) _squareLocationDatasets.Add(dataSet);
+                return new DataGatherResultAndException
+                {
+                    DataGatherResult = DataGatherResult.OrderEmpty,
+                    CompletedPaymentsWithoutSalesRows = dataSet.paymentsForOrders.Count(p => p.Status == "COMPLETED" &&
+                        (!SquareDailySalesAudit.TrySquareInstant(p.CreatedAt, out var at) ||
+                         (at.UtcDateTime >= startUTC && at.UtcDateTime < endUTC)))
+                };
+            }
             _squareLocationDatasets.Add(dataSet);
             return new DataGatherResultAndException
             {
@@ -130,8 +166,12 @@ namespace domain.pipeline.fourth.com.Services.Square
             };
         }
 
-        public IEnumerable<TransactionDatasetRow> CreateSalesRows(string unitId)
+        public IEnumerable<TransactionDatasetRow> CreateSalesRows(FourthSalesExportContext destination)
         {
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+            if (_squareLocationDatasets.Any(x => x.Location?.Id != destination.SquareLocationId))
+                throw new InvalidOperationException("Generate each Square location with its own confirmed Fourth destination mapping.");
+            var unitId = destination.UnitId;
             RecordActivityCodeService recordActivityCodeService = new RecordActivityCodeService();
             List<TransactionDatasetRow> data = new List<TransactionDatasetRow>();
 
@@ -149,25 +189,18 @@ namespace domain.pipeline.fourth.com.Services.Square
                     {
                         try
                         {
+                            var firstRow = data.Count;
+                            var eventTimes = new Dictionary<TransactionDatasetRow, DateTimeOffset>();
                             //GET ALL DATA WE NEED TO POPULATE ROW
                             var deviceName = "";
                             var deviceId = "";
                             var receiptCode = "";
                             var checkCode = "";
 
-                            var returns = order.Returns ?? new List<OrderReturn>();
-                            var returnedLienItems = returns.SelectMany(x => x.ReturnLineItems);
-                            var orderPaymentIds = (order.Tenders ?? new List<Tender>())
-                                .Select(x => x.PaymentId)
-                                .Where(x => !string.IsNullOrWhiteSpace(x))
-                                .ToHashSet();
-                            var refunds = locationDataset.refundsForOrders?
-                                .Where(x => x.OrderId == order.Id || orderPaymentIds.Contains(x.PaymentId))
-                                .ToList() ?? new List<PaymentRefund>();
-
                             List<TenderSet> tenderSet = new List<TenderSet>();
                             TeamMember employee = NullObjectHelper.CreateNullEmployee();
                             recordActivityCodeService.ResetToZero();
+                            var discountAllocations = SquareSalesDiscountAllocations.Read(order);
 
                             //can only get the device if there is a v2 payment
                             foreach (var tender in order.Tenders ?? new List<Tender>())
@@ -209,54 +242,82 @@ namespace domain.pipeline.fourth.com.Services.Square
 
                                 var prodVariationForItem = _squareBrandSalesDataset.allProductVariations.FirstOrDefault(x => x.Id == item.CatalogObjectId);
                                 var productInCatalog = _squareBrandSalesDataset.allItems.FirstOrDefault(x => x.Id == prodVariationForItem?.ItemVariationData?.ItemId);
-                                var categoryForItem = _squareBrandSalesDataset.allCategories.FirstOrDefault(x => x.Id == productInCatalog?.ItemData?.CategoryId);
-
-                                var itemCateogoryName = "";
-                                var unknownCat = "Unknown Category";
-                                if (categoryForItem?.CategoryData != null)
-                                {
-                                    itemCateogoryName = categoryForItem?.CategoryData?.Name ?? unknownCat;
-                                }
-                                else
-                                {
-                                    itemCateogoryName = unknownCat;
-                                }
+                                var itemCateogoryName = SquareSalesCategory.Resolve(productInCatalog?.ItemData,
+                                    _squareBrandSalesDataset.allCategories);
 
                                 var lineItemRow = SalesItemFactory.Create(employee, order, item, prodVariationForItem, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, itemCateogoryName);
+                                var modifierAmounts = SquareSalesModifierAmounts.Project(item);
+                                if (modifierAmounts.Verified)
+                                {
+                                    lineItemRow.PricePaid -= modifierAmounts.Paid;
+                                    lineItemRow.PricePaidConv -= modifierAmounts.Paid;
+                                    if (modifierAmounts.FullComp)
+                                    {
+                                        lineItemRow.Deduction = lineItemRow.DeductionConv = modifierAmounts.ParentDiscount;
+                                    }
+                                }
                                 data.Add(lineItemRow);
 
-                                //generate modifer row
-                                if (item.Modifiers != null)
-                                    foreach (var modifier in item.Modifiers)
+                                // Unverified allocations retain the original preview shape; the reconciliation gate holds them.
+                                var modifiers = modifierAmounts.Verified
+                                    ? modifierAmounts.Modifiers.Select(x => (Modifier: x.Source, Amounts: x))
+                                    : (item.Modifiers ?? Array.Empty<OrderLineItemModifier>())
+                                        .Select(x => (Modifier: x, Amounts: (SquareModifierAmount)null));
+                                foreach (var (modifier, amounts) in modifiers)
+                                {
+                                    try
                                     {
-                                        try
+                                        recordActivityCodeService.Increment();
+                                        var modifierRow = ModifierRowFactory.Create(employee, order, item, modifier, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, itemCateogoryName);
+                                        if (amounts != null)
                                         {
-                                            recordActivityCodeService.Increment();
-                                            var modifierCatalog = _squareBrandSalesDataset.allModifiers.FirstOrDefault();
-                                            var modifierRow = ModifierRowFactory.Create(employee, order, item, modifier, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, itemCateogoryName);
-                                            data.Add(modifierRow);
+                                            modifierRow.Qty = amounts.Quantity.ToString(CultureInfo.InvariantCulture);
+                                            modifierRow.SalesItemPLU = amounts.Plu;
+                                            modifierRow.Currency = amounts.Currency;
+                                            modifierRow.PricePaid = modifierRow.PricePaidConv = amounts.Paid;
+                                            modifierRow.ListPrice = modifierRow.ListPriceConv = amounts.UnitPrice;
                                         }
-                                        catch (Exception ex)
-                                        {
-                                            throw new Exception("There was a problem creatng modifier for order:", ex);
-                                        }
+                                        data.Add(modifierRow);
                                     }
+                                    catch (Exception ex)
+                                    {
+                                        throw new Exception("There was a problem creating a modifier for the order.", ex);
+                                    }
+                                }
 
                                 //generate discount rows - in v43, discounts are at order level, line items reference via AppliedDiscounts
-                                var orderDiscounts = order.Discounts ?? new List<OrderLineItemDiscount>();
-                                var appliedDiscountsForItem = item.AppliedDiscounts ?? new List<OrderLineItemAppliedDiscount>();
-                                var discountsForItem = appliedDiscountsForItem
-                                    .Select(ad => orderDiscounts.FirstOrDefault(d => d.Uid == ad.DiscountUid))
-                                    .Where(d => d != null)
-                                    .ToList();
+                                var discountsForItem = discountAllocations[item];
                                 if (discountsForItem.Count > 0)
-                                    foreach (var discount in discountsForItem)
+                                    foreach (var (discount, amount) in discountsForItem)
                                     {
                                         try
                                         {
-                                            recordActivityCodeService.Increment();
-                                            var discountRow = DiscountRowFactory.Create(employee, order, item, prodVariationForItem, discount, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, itemCateogoryName);
-                                            data.Add(discountRow);
+                                            if (!modifierAmounts.FullComp || modifierAmounts.ParentDiscount > 0)
+                                            {
+                                                recordActivityCodeService.Increment();
+                                                var discountRow = DiscountRowFactory.Create(employee, order, item, prodVariationForItem, discount, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, itemCateogoryName, amount);
+                                                if (modifierAmounts.FullComp)
+                                                {
+                                                    discountRow.Deduction = modifierAmounts.ParentDiscount;
+                                                    discountRow.Qty = "1";
+                                                }
+                                                data.Add(discountRow);
+                                            }
+                                            if (modifierAmounts.FullComp)
+                                            {
+                                                foreach (var mod in modifierAmounts.Modifiers.Where(x => x.Discount > 0))
+                                                {
+                                                    recordActivityCodeService.Increment();
+                                                    var modifierDiscount = DiscountRowFactory.Create(employee, order, item, prodVariationForItem,
+                                                        discount, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(),
+                                                        receiptCode, checkCode, deviceId, deviceName, itemCateogoryName, amount);
+                                                    modifierDiscount.SalesItemPLU = mod.Plu;
+                                                    modifierDiscount.SalesItemDesc = mod.Source.Name;
+                                                    modifierDiscount.Deduction = mod.Discount;
+                                                    modifierDiscount.Qty = "1";
+                                                    data.Add(modifierDiscount);
+                                                }
+                                            }
                                         }
                                         catch (Exception ex)
                                         {
@@ -271,7 +332,6 @@ namespace domain.pipeline.fourth.com.Services.Square
                             {
                                 var serviceChargeAmount = serviceCharge.TotalMoney?.Amount ??
                                     serviceCharge.AppliedMoney?.Amount ??
-                                    serviceCharge.AmountMoney?.Amount ??
                                     0;
                                 if (serviceChargeAmount <= 0)
                                 {
@@ -291,9 +351,14 @@ namespace domain.pipeline.fourth.com.Services.Square
                                 data.Add(serviceChargeRow);
                             }
 
-                            //tender rows
+                            // Track gross tenders and tips before adding refund rows.
+                            var grossTender = 0M;
+                            var tips = 0M;
                             foreach (var tenderAndPayment in tenderSet)
                             {
+                                var paymentTimestamp = tenderAndPayment.Tender.CreatedAt ?? tenderAndPayment.Payment?.CreatedAt;
+                                var eventTime = locationDataset.TradingClock != null && !string.IsNullOrWhiteSpace(paymentTimestamp)
+                                    ? SquareSalesTradingClock.ParseInstant(paymentTimestamp) : (DateTimeOffset?)null;
                                 var tipAmount = tenderAndPayment.Tender.TipMoney?.Amount ??
                                     tenderAndPayment.Payment?.TipMoney?.Amount ??
                                     0;
@@ -311,38 +376,30 @@ namespace domain.pipeline.fourth.com.Services.Square
                                         deviceId,
                                         deviceName);
                                     data.Add(tipRow);
+                                    if (eventTime.HasValue) eventTimes[tipRow] = eventTime.Value;
+                                    tips += tipRow.TenderAmount;
                                 }
 
                                 recordActivityCodeService.Increment();
                                 var tenderRow = TenderSquareRowFactory.Create(employee, order, tenderAndPayment.Payment, tenderAndPayment.Tender, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), deviceId, deviceName);
                                 data.Add(tenderRow);
-                            }
-
-                            foreach (var refund in refunds.Where(x => (x.AmountMoney?.Amount ?? 0) > 0))
-                            {
-                                recordActivityCodeService.Increment();
-                                var refundedPayment = locationDataset.paymentsForOrders
-                                    .FirstOrDefault(x => x.Id == refund.PaymentId);
-                                var refundedTender = (order.Tenders ?? new List<Tender>())
-                                    .FirstOrDefault(x => x.PaymentId == refund.PaymentId);
-                                var refundRow = TenderSquareRowFactory.CreateForPaymentRefund(
-                                    employee,
-                                    order,
-                                    refund,
-                                    refundedPayment,
-                                    refundedTender,
-                                    unitId,
-                                    locationDataset.Location.Id,
-                                    recordActivityCodeService.GetCurrentActivityCode().ToString(),
-                                    deviceId,
-                                    deviceName);
-                                data.Add(refundRow);
+                                if (eventTime.HasValue) eventTimes[tenderRow] = eventTime.Value;
+                                grossTender += tenderRow.TenderAmount;
                             }
 
                             //closed row
                             recordActivityCodeService.Increment();
-                            var tabClosedRow = TabClosedRowFactory.Create(employee, order, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName);
+                            var tabClosedRow = TabClosedRowFactory.Create(employee, order, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, grossTender, tips);
                             data.Add(tabClosedRow);
+                            if (locationDataset.TradingClock is { } clock)
+                            {
+                                var closed = SquareSalesTradingClock.ParseInstant(order.ClosedAt);
+                                var opened = string.IsNullOrEmpty(order.CreatedAt)
+                                    ? closed : SquareSalesTradingClock.ParseInstant(order.CreatedAt);
+                                for (var i = firstRow; i < data.Count; i++)
+                                    clock.Stamp(data[i], closed, ReferenceEquals(data[i], tabOpenRow) ? opened :
+                                        eventTimes.GetValueOrDefault(data[i], closed));
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -350,6 +407,7 @@ namespace domain.pipeline.fourth.com.Services.Square
                             throw new Exception("There was an error in square processing order item for sales to fourth  integration - item ID:" + order.Id, ex);
                         }
                     }
+                    AddRefundRows(data, locationDataset, unitId);
                 }
                 catch (Exception ex)
                 {
@@ -357,9 +415,71 @@ namespace domain.pipeline.fourth.com.Services.Square
                 }
             }
 
-            //returnas all locations as single CSV
+            // Apply the same validated destination to every type, including tenders/refunds/close rows.
+            foreach (var row in data)
+                destination.ApplyDestination(row);
             return data;
         }
 
+        private void AddRefundRows(List<TransactionDatasetRow> rows, SquareLocationSalesDataset dataset, string unitId)
+        {
+            var refunds = (dataset.refundsForOrders ?? Array.Empty<PaymentRefund>())
+                .GroupBy(x => x.Id, StringComparer.Ordinal)
+                .Where(x => x.Any(refund => refund.Status == "COMPLETED"))
+                .OrderBy(x => x.Key, StringComparer.Ordinal);
+            var payments = (dataset.paymentsForOrders ?? Array.Empty<Payment>())
+                .Where(x => !string.IsNullOrWhiteSpace(x.Id))
+                .ToLookup(x => x.Id, StringComparer.Ordinal);
+            var tenders = dataset.orders.SelectMany(order => (order.Tenders ?? Array.Empty<Tender>())
+                .Select(tender => (OrderId: order.Id, Tender: tender)))
+                .Where(x => !string.IsNullOrWhiteSpace(x.Tender.PaymentId))
+                .ToLookup(x => x.Tender.PaymentId, StringComparer.Ordinal);
+
+            foreach (var versions in refunds)
+            {
+                var refund = versions.First(x => x.Status == "COMPLETED");
+                if (string.IsNullOrWhiteSpace(refund.Id) ||
+                    !DateTimeOffset.TryParse(refund.UpdatedAt, CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal, out var refundTime))
+                    throw new InvalidOperationException("Completed Square refund is missing an ID or update timestamp.");
+                if (versions.Any(x => x.Status != refund.Status || x.LocationId != refund.LocationId ||
+                    x.PaymentId != refund.PaymentId || x.OrderId != refund.OrderId ||
+                    x.AmountMoney?.Amount != refund.AmountMoney?.Amount || x.AmountMoney?.Currency != refund.AmountMoney?.Currency ||
+                    x.Unlinked != refund.Unlinked || x.DestinationType != refund.DestinationType ||
+                    !DateTimeOffset.TryParse(x.UpdatedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var updated) ||
+                    updated != refundTime))
+                    throw new InvalidOperationException("Square returned conflicting copies of a completed refund.");
+                if (refund.AmountMoney?.Amount is not > 0 || refund.AmountMoney.Currency == null)
+                    throw new InvalidOperationException("Completed Square refund is missing a positive amount or currency.");
+
+                if (refund.Unlinked == true || string.IsNullOrWhiteSpace(refund.PaymentId))
+                    throw new InvalidOperationException("Unlinked Square refunds require review; the refund order is not the original sale.");
+                var linked = payments[refund.PaymentId].Take(2).ToArray();
+                if (linked.Length != 1 || linked[0].Status != "COMPLETED" || string.IsNullOrWhiteSpace(linked[0].OrderId) ||
+                    string.IsNullOrWhiteSpace(linked[0].SourceType))
+                    throw new InvalidOperationException("Completed Square refund has no uniquely verified original payment and order.");
+                var payment = linked[0];
+                if ((!string.IsNullOrEmpty(refund.LocationId) && refund.LocationId != dataset.Location.Id) ||
+                    payment.LocationId != dataset.Location.Id)
+                    throw new InvalidOperationException("Refund or linked payment belongs to another Square location.");
+                if (!string.IsNullOrWhiteSpace(refund.DestinationType) && refund.DestinationType != payment.SourceType)
+                    throw new InvalidOperationException("Cross-method Square refunds require review.");
+                var sourceTenders = tenders[refund.PaymentId].Take(2).ToArray();
+                if (sourceTenders.Length > 1 || (sourceTenders.Length == 1 && sourceTenders[0].OrderId != payment.OrderId))
+                    throw new InvalidOperationException("Square refund payment and order tender links disagree.");
+                var original = sourceTenders.SingleOrDefault();
+                var originalOrderId = payment.OrderId;
+
+                var employee = _squareBrandSalesDataset?.allEmployees?
+                    .FirstOrDefault(x => x.Id == payment?.TeamMemberId);
+                // Keep the original check reference, but date the standalone row from the refund.
+                var row = TenderSquareRowFactory.CreateForPaymentRefund(employee,
+                    new Order { Id = originalOrderId, LocationId = dataset.Location.Id, ClosedAt = refundTime.UtcDateTime.ToString("O") },
+                    refund, payment, original.Tender, unitId, dataset.Location.Id, "1",
+                    payment?.DeviceDetails?.DeviceId ?? "", payment?.DeviceDetails?.DeviceName ?? "");
+                dataset.TradingClock?.Stamp(row, refundTime, refundTime);
+                rows.Add(row);
+            }
+        }
     }
 }

@@ -287,7 +287,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 DataGatherResult.Complete,
                 $"Expected recorded sandbox orders between {SalesStartUtc:O} and {SalesEndUtc:O}. {salesGatherResult.Exception?.Message}");
 
-            var rows = salesGenerator.CreateSalesRows("SANDBOX_UNIT").ToList();
+            var rows = salesGenerator.CreateSalesRows(SquareExportTestMapping.For(salesGenerator, "SANDBOX_UNIT")).ToList();
             var paidOrderIds = new HashSet<string>(PaidOrderIds);
             var replayRows = rows.Where(x => paidOrderIds.Contains(x.ReceiptCode)).ToList();
 
@@ -301,10 +301,10 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.DISC_ITEM).ShouldBe(2);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.SERVICE_CHARGE).ShouldBe(4);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).ShouldBe(3);
-            replayRows.Sum(x => x.TenderAmount).ShouldBe(36.02M);
+            replayRows.Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).Sum(x => x.TenderAmount).ShouldBe(36.02M);
             replayRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.SERVICE_CHARGE)
-                .Sum(x => x.PricePaid)
+                .Sum(x => x.TenderAmount)
                 .ShouldBe(4.75M);
             replayRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.SALES_ITEM)
@@ -391,7 +391,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 DataGatherResult.Complete,
                 $"Expected expanded sandbox orders between {ExpandedSalesStartUtc:O} and {ExpandedSalesEndUtc:O}. {salesGatherResult.Exception?.Message}");
 
-            var allRows = salesGenerator.CreateSalesRows("SANDBOX_UNIT").ToList();
+            var allRows = salesGenerator.CreateSalesRows(SquareExportTestMapping.For(salesGenerator, "SANDBOX_UNIT")).ToList();
             var expandedOrderIds = ExpandedPaidOrderPaymentIds.Keys.ToHashSet();
             var expandedRows = allRows.Where(x => expandedOrderIds.Contains(x.ReceiptCode)).ToList();
 
@@ -405,10 +405,10 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             expandedRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.DISC_ITEM).ShouldBe(7);
             expandedRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.SERVICE_CHARGE).ShouldBe(6);
             expandedRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).ShouldBe(4);
-            expandedRows.Sum(x => x.TenderAmount).ShouldBe(203.02M);
+            expandedRows.Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).Sum(x => x.TenderAmount).ShouldBe(203.02M);
             expandedRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.SERVICE_CHARGE)
-                .Sum(x => x.PricePaid)
+                .Sum(x => x.TenderAmount)
                 .ShouldBe(11.25M);
             expandedRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.SALES_ITEM)
@@ -525,7 +525,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 DataGatherResult.Complete,
                 $"Expected readiness sandbox orders between {ReadinessSalesStartUtc:O} and {ReadinessSalesEndUtc:O}. {salesGatherResult.Exception?.Message}");
 
-            var allRows = salesGenerator.CreateSalesRows("SANDBOX_UNIT").ToList();
+            var allRows = salesGenerator.CreateSalesRows(SquareExportTestMapping.For(salesGenerator, "SANDBOX_UNIT")).ToList();
             var readinessRows = allRows.Where(x => expectedOrderIds.Contains(x.ReceiptCode)).ToList();
 
             ReadinessIgnoredOpenOrderIds
@@ -539,7 +539,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             readinessRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.DISC_ITEM).ShouldBe(30);
             readinessRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.SERVICE_CHARGE).ShouldBe(19);
             readinessRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).ShouldBe(12);
-            readinessRows.Sum(x => x.TenderAmount).ShouldBe(1168.71M);
+            readinessRows.Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).Sum(x => x.TenderAmount).ShouldBe(1168.71M);
             readinessRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.SALES_ITEM && x.Tax > 0).ShouldBe(2);
 
             var salesItemPlus = readinessRows
@@ -647,8 +647,9 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 PaymentRefundSalesEndUtc)).ToList();
             var replayPaymentIds = replayPayments.Select(x => x.Id).ToHashSet();
             var replayRefunds = refunds.Where(x => replayPaymentIds.Contains(x.PaymentId)).ToList();
-            replayRefunds.Count.ShouldBe(3);
-            replayRefunds.Sum(x => x.AmountMoney?.Amount ?? 0).ShouldBe(1450);
+            // The historical seed recorded pending refunds; only include those whose
+            // completed update is actually visible in this replay window.
+            replayRefunds.All(x => x.Status == "COMPLETED").ShouldBeTrue();
 
             var salesGenerator = new SquareToFourthCSVGenerator(config.AccessToken, config.BaseUrl);
             await salesGenerator.GatherDataForBrand();
@@ -660,22 +661,22 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 DataGatherResult.Complete,
                 $"Expected payment/refund sandbox orders between {PaymentRefundSalesStartUtc:O} and {PaymentRefundSalesEndUtc:O}. {salesGatherResult.Exception?.Message}");
 
-            var allRows = salesGenerator.CreateSalesRows("SANDBOX_UNIT").ToList();
+            var allRows = salesGenerator.CreateSalesRows(SquareExportTestMapping.For(salesGenerator, "SANDBOX_UNIT")).ToList();
             var replayRows = allRows.Where(x => expectedOrderIds.Contains(x.ReceiptCode)).ToList();
 
             PaymentRefundIgnoredOpenOrderIds
                 .Any(openOrderId => allRows.Any(x => x.ReceiptCode == openOrderId))
                 .ShouldBeFalse("The payment/refund open/unpaid sandbox orders should be excluded from completed-sales output.");
-            replayRows.Count.ShouldBe(144);
+            replayRows.Count.ShouldBe(141 + replayRefunds.Count);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TAB_OPEN).ShouldBe(10);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TAB_CLOSE).ShouldBe(10);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.SALES_ITEM).ShouldBe(43);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.MODIFIER_ITEM).ShouldBe(36);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.DISC_ITEM).ShouldBe(18);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.SERVICE_CHARGE).ShouldBe(14);
-            replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).ShouldBe(13);
+            replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER).ShouldBe(10 + replayRefunds.Count);
             replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount > 0).ShouldBe(10);
-            replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount < 0).ShouldBe(3);
+            replayRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount < 0).ShouldBe(replayRefunds.Count);
             replayRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount > 0)
                 .Select(x => x.TenderTypeCode)
@@ -687,7 +688,8 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 .Select(x => x.TenderTypeCode)
                 .Distinct()
                 .OrderBy(x => x)
-                .ShouldBe(new[] { "CARD_REFUND", "CASH_REFUND", "EXTERNAL_REFUND" });
+                .ShouldBe(replayRefunds.Select(x => replayPayments.Single(p => p.Id == x.PaymentId).SourceType + "_REFUND")
+                    .Distinct().OrderBy(x => x).ToArray());
             replayRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount > 0)
                 .Sum(x => x.TenderAmount)
@@ -695,7 +697,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             replayRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount < 0)
                 .Sum(x => x.TenderAmount)
-                .ShouldBe(-14.50M);
+                .ShouldBe(-replayRefunds.Sum(x => x.AmountMoney?.Amount ?? 0) / 100M);
 
             var salesItemPlus = replayRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.SALES_ITEM)

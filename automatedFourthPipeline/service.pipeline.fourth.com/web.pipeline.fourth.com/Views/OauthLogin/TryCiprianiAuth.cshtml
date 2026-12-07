@@ -74,6 +74,17 @@
                         <label for="squareOAuthApplicationId">Square application</label>
                         <select id="squareOAuthApplicationId" name="squareOAuthApplicationId" asp-items="ViewBag.squareApplicationList"></select>
                     </div>
+                    <div class="field">
+                        <label for="includeAttendance"><input id="includeAttendance" name="includeAttendance" type="checkbox" value="true" /> Include Time &amp; Attendance</label>
+                        <p>Leave this unchecked for sales only. Select it only if Square should provide worked hours for this client.</p>
+                    </div>
+                    @if (ViewData["InventoryReadPilot"] is true)
+                    {
+                        <div class="field">
+                            <label for="includeInventory"><input id="includeInventory" name="includeInventory" type="checkbox" value="true" /> Include read-only inventory for refund verification</label>
+                            <p>For the configured test merchant only. Square grants read permission at seller level; this verification reads only the configured location. No inventory is changed.</p>
+                        </div>
+                    }
                     <button type="submit" class="button">Continue to Square</button>
                 </form>
             }

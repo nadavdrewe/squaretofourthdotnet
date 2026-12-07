@@ -8,11 +8,13 @@ using domain.pipeline.fourth.com.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using shared.pipeline.fourth.com;
 using web.pipeline.fourth.com.Models;
 
 namespace web.pipeline.fourth.com.Controllers
 {
     [Authorize(Roles = "Administrator")]
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
     public class CustomerOnboardingInvitesController : Controller
     {
         private static readonly string[] Words = { "amber", "apple", "birch", "blue", "copper", "coral", "cedar", "dawn", "fern", "gold", "harbour", "hazel", "indigo", "juniper", "maple", "meadow", "mint", "oak", "olive", "orange", "orbit", "pearl", "pine", "river", "sage", "silver", "spruce", "stone", "sunset", "willow", "winter", "yellow" };
@@ -30,24 +32,22 @@ namespace web.pipeline.fourth.com.Controllers
             input.CustomerName = input.CustomerName?.Trim();
             input.Phrase = input.Phrase?.Trim();
             input.Email = string.IsNullOrWhiteSpace(input.Email) ? null : input.Email.Trim().ToLowerInvariant();
-            if (input.ExpiresAtUTC.HasValue && input.ExpiresAtUTC <= DateTime.UtcNow) ModelState.AddModelError(nameof(input.ExpiresAtUTC), "Expiry must be in the future.");
+            var now = DateTime.UtcNow;
+            var expires = input.ExpiresAtUTC ?? now.AddDays(14);
+            if (expires < CustomerInvitationLifetime.EarliestExpiry(now))
+                ModelState.AddModelError(nameof(input.ExpiresAtUTC), $"Expiry must be at least {CustomerInvitationLifetime.MinimumHours} hours from now (UTC).");
             if (!ModelState.IsValid) return View(input);
 
             var phrase = string.IsNullOrWhiteSpace(input.Phrase) ? CreatePhrase() : NormalizePhrase(input.Phrase);
-            var hash = Hash(phrase);
-            if (await _context.CustomerOnboardingInvites.AnyAsync(x => x.KeyHash == hash))
-            {
-                ModelState.AddModelError(nameof(input.Phrase), "That phrase is already in use. Choose another or leave it blank to generate one.");
-                return View(input);
-            }
-            var now = DateTime.UtcNow;
+            var linkId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            var hash = HashForLink(linkId, phrase);
             _context.CustomerOnboardingInvites.Add(new CustomerOnboardingInvite
             {
                 CustomerName = string.IsNullOrWhiteSpace(input.CustomerName) ? "Unassigned customer" : input.CustomerName, Email = input.Email, KeyHash = hash, Active = true,
-                MaxUses = input.MaxUses, ExpiresAtUTC = input.ExpiresAtUTC, WhenCreatedUTC = now, WhenUpdatedUTC = now
+                MaxUses = input.MaxUses, ExpiresAtUTC = expires, WhenCreatedUTC = now, WhenUpdatedUTC = now
             });
             await _context.SaveChangesAsync();
-            return View("Created", new CustomerOnboardingInviteCreatedViewModel { CustomerName = input.CustomerName, Email = input.Email, Phrase = phrase, ExpiresAtUTC = input.ExpiresAtUTC, MaxUses = input.MaxUses });
+            return View("Created", new CustomerOnboardingInviteCreatedViewModel { CustomerName = input.CustomerName, Email = input.Email, Phrase = phrase, InviteLinkId = linkId, ExpiresAtUTC = expires, MaxUses = input.MaxUses });
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -71,5 +71,6 @@ namespace web.pipeline.fourth.com.Controllers
         }
         internal static string NormalizePhrase(string phrase) => string.Join(" ", phrase.Trim().ToLowerInvariant().Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
         internal static string Hash(string phrase) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(NormalizePhrase(phrase)))).ToLowerInvariant();
+        internal static string HashForLink(string linkId, string phrase) => Hash($"onboarding-link-v1\0{linkId}\0{NormalizePhrase(phrase)}");
     }
 }

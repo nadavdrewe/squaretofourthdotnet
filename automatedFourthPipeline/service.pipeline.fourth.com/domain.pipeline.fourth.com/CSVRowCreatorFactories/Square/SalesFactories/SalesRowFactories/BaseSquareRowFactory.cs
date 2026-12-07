@@ -54,8 +54,8 @@ namespace domain.pipeline.fourth.com.SalesFactories.SalesRowFactories
                 //set emloyee in base row
 
                 //set defaults cos dodn't exist in square
-                RevenueCentreCode = "1",
-                RevenueCentreDesc = "Default Square Revenue Center",
+                RevenueCentreCode = "",
+                RevenueCentreDesc = "", // Resolved centrally from the confirmed export context.
                 //sales item
                 SalesItemId = "",
                 SalesItemDesc = "",

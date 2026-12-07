@@ -161,7 +161,7 @@ namespace tests.domain.pipelines.fourth.com.EndToEndServiceMockups
                                          var dataGatherResult = await dataGen.GatherDataForLocation(startDate, endDate, thisLocation);
                                          if (dataGatherResult.DataGatherResult == DataGatherResult.Complete)
                                          {
-                                             var dataToSend = dataGen.CreateSalesRows(fourthConfigForStore.UnitId);
+                                             var dataToSend = dataGen.CreateSalesRows(new global::domain.pipeline.fourth.com.Services.Square.FourthSalesExportContext(squareConfigForStore.LocationId, fourthConfigForStore));
 
                                              var baseFileName = @"c:\test\";
                                              var csvName = String.Format("{0}_{1}_{2}_SquareFourthSalesPipeline_Gen_{3}.csv", transactionDate.ToString("yyyy_MM_dd"), brand.Name, squareToFourthStoreIntegration.Store.Name, DateTime.UtcNow.ToString("yyyy_MM_dd"));

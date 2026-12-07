@@ -11,6 +11,16 @@ The current production-facing path is:
 
 ## Current Status
 
+[Integration build plan](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md) · [Sales and shared remediation](SQUARE_FOURTH_REMEDIATION_PLAN.md) · [T&A 5b/5c/5d build plan](SQUARE_FOURTH_TA_5B_5C_5D_BUILD_PLAN.md)
+
+Core scope is Square → Fourth sales and actual hours. Fourth → Square published rotas are optional and not implemented; Square → Fourth planned-rota import needs vendor confirmation. Optional UK Employee API lookups are read-only and not required for the first pilot.
+
+Start with the [implementation queue](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md#implementation-queue-and-ownership) for concrete deliverables and dependencies. Seller authorisation, vendor-side feed acceptance and official Square Marketplace listing are separate milestones.
+
+Development update, 5 November 2026: confirmed per-store sales destination mapping and a separate workforce location mapping are implemented locally. Sales no longer exports the Square location/hard-coded revenue centre as Fourth destination values. Financial totals and variant-specific T&A payloads remain open; see [the remediation plan](SQUARE_FOURTH_REMEDIATION_PLAN.md). Full solution build and 107 default-suite tests pass; current restore reports crypto-package security warnings that still need remediation.
+
+Before deploying this change, review migration `20261105112744_ConfirmedFourthStoreMappings`. It preserves existing sales values but defaults `MappingsConfirmed` to false and does not create/copy workforce mappings. Review each store in Fourth Sales Mappings, enter the revenue centre description and confirm the destination values; configure its separate Workforce location if needed. Blank sales UnitId is permitted. Category-based mappings are explicitly rejected until implemented. Upload flags remain unchanged; do not enable them on the strength of this mapping slice alone.
+
 The solution is upgraded to .NET 10 and the Square-to-Fourth sales and hospitality/labor paths have reproducible sandbox coverage.
 
 Latest sandbox readiness verification was completed on 2026-07-07:
@@ -27,7 +37,7 @@ Latest sandbox readiness verification was completed on 2026-07-07:
 - Structured DB event logging is enabled through `PipelineEventLogs`; the latest generate-only verification wrote `22` event rows covering job, brand, Square read, transform, file, and run-record stages with `0` failed event rows.
 - The remote SQL sandbox integration has `15` active Square-to-Fourth employee mappings for the readiness team members.
 
-Live Fourth upload is implemented but still needs real Fourth-provided credentials and endpoints before it should be enabled.
+Upload plumbing exists, but generating payloads or passing generic login does not prove a real import. Sales still needs financial reconciliation and POS Gateway request verification. T&A needs verified 5b/5c/5d adapters rather than the legacy generic XML sender. Keep uploads off until the relevant Fourth acceptance gate passes.
 
 ## Solution Layout
 
@@ -136,6 +146,16 @@ $env:ConnectionStrings__FourthSalesPipelineContext = "Server=...;Database=...;Us
 
 ### Square OAuth
 
+For customer self-onboarding, an administrator can open **Customer Onboarding Invites**
+(`/CustomerOnboardingInvites`) and generate a setup link and matching code.
+Copy both from the confirmation page and send them privately to the customer.
+The customer opens the link without a portal login, enters its code and supplies
+their details. The portal creates their workspace and signs them in for **Connect Square**.
+For a test connection, choose a configured **Sandbox** OAuth app in that step.
+Enable `PublicOnboarding:Enabled` and set `PublicSite:BaseUrl` to the public portal
+URL on the host. New codes require their matching link; existing phrase-only
+invitations continue to work at `/Onboarding`.
+
 Configure named Square OAuth applications in the protected admin area:
 
 1. Open **API Credentials > Square OAuth Applications**.
@@ -170,9 +190,9 @@ For local sandbox tests, `squareservice.pipeline.fourth.com/appsettings.Local.js
 }
 ```
 
-### Fourth OAuth
+### Fourth connection configuration
 
-Fourth OAuth 2.0 `client_credentials` login is supported. The worker uses a `CredentialType=FourthBaseCredential` row for each brand when Fourth upload is enabled.
+The legacy T&A sender resolves a generic `FourthBaseCredential` row at brand level. Its OAuth options do not apply to POS Gateway, and 5b/5c/5d auth must come from their own guides. Fourth Schedules, if built, uses its own read connection with Basic authentication.
 
 Fourth credential fields:
 
@@ -183,30 +203,45 @@ Fourth credential fields:
 - `ClientSecret`: Fourth OAuth client secret.
 - `SupplimentalData1`: optional OAuth token endpoint override.
 - `SupplimentalData2`: OAuth scope.
-- `Username` and `Password`: only needed for older password-grant credentials.
+- `Username` and `Password`: used by the generic client's password-grant path where appropriate to the endpoint.
 - `LatestAccessToken`: populated after successful login/test.
 - `RefreshToken`: populated if Fourth returns a refresh token.
 
-If `SupplimentalData1` is empty, the client derives `[ROOT]/oauth/connect/token` from the API base URL and strips `/api/...` where present.
-
-Example:
-
-```json
-{
-  "BaseEndpoint": "https://api-dev.fourth.com/prelive/api/eposgateway/",
-  "ClientId": "fourth-client-id",
-  "ClientSecret": "fourth-client-secret",
-  "SupplimentalData1": "https://api-dev.fourth.com/prelive/oauth/connect/token",
-  "SupplimentalData2": "FourthScopeProvidedByFourth"
-}
-```
+If `SupplimentalData1` is empty, the generic client derives `[ROOT]/oauth/connect/token` from the API base URL. That fallback is not a verified POS Gateway or T&A endpoint. Use vendor-provisioned host and route-specific auth; see the [integration build plan](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md#customer-decisions-and-vendor-requests) before configuring access.
 
 ### Worker Settings
 
+Square consent defaults to sales only. Select **Include Time & Attendance** during connection only for a customer using Square worked hours. The worker makes no labor API requests unless the selected grant requested `TIMECARDS_READ` and attendance was enabled separately for that store. For B Bagel, leave both off: Fourth eClock owns attendance.
+
+For a vendor-read-only attendance intake, configure `SquareToFourthTimesheets:NormalizedIntake:<storeIntegrationId>:Enabled` after reviewing and applying the required attendance migrations in the intended environment. This opt-in takes priority over the optional legacy XML preview, reads Square, and stores normalized source revisions and a checkpoint in SQL. `LookbackDays` defaults to 7 (0–31); `InitialStartUtc` optionally sets the first read's UTC start and has no effect after a checkpoint exists. Each run advances at most seven days towards the last closed store-local midnight. Restrict access to the normalized records because they contain staff identifiers and attendance timestamps. This is not a Fourth delivery path.
+
+The Square attendance webhook inbox additionally requires `20261118133253_SquareAttendanceDeletionInbox` and `20261118133653_SquareAttendanceRefreshInbox`. It is off by default. An approved subscription at `POST /square-webhooks/attendance/<name>` uses `SquareAttendanceWebhooks:<name>` with `Enabled`, exact HTTPS `NotificationUrl`, secret `SignatureKey`, `BrandId`, `OAuthApplicationId` and `MerchantId`. The merchant/application must match an active Square credential for the brand. Signed create/update events queue a Square reread for the event location, deduplicated by event ID. The worker takes up to 100 pending events per store/run, groups rereads by card, and commits completion with the normalized revisions. If a reread has not reached the signed source revision, the batch stays queued. Signed deletions record a source tombstone only; no Fourth deletion occurs. Review retention, pending queue monitoring, and cross-location moves before enabling.
+
+POS sales uses the Square location's named timezone. Set `SquareToFourthSales:TradingDayCutover` to a local `HH:mm` (default `04:00`) and override a particular store integration via `SquareToFourthSales:StoreTradingDayCutovers:<storeIntegrationId>`. Keep these settings consistent between the worker and portal when comparing a preview. Scheduled sales uses the last fully closed trading day; explicit UTC backfill overrides still apply. Both legacy XML preview and normalized attendance use closed midnight-to-midnight source days in the Square location time zone, independent of the sales cutover. These source days do not determine the Fourth payroll work date. Automatic windows for all stores use the job's start time.
+
+`SquareToFourthSales:Recovery:<storeIntegrationId>:Enabled` is off by default. When enabled without manual UTC overrides, the worker looks for missing days before the latest closed day and generates local CSVs marked `RecoveryPreview`. Set `LookbackDays` (1–31, default 7) and `PreviewLimit` (1–7, default 2) under the same store key. Recovery skips completed exact-window source runs and days with a prior dispatch claim or overlapping historical receipt. Failed previews remain eligible, but unattempted periods take priority. Recovery cannot upload, and it does not create or clear POS claims.
+
+For attendance operations, `RefreshDeferred` means at least one signed create/update considered by the poll remains queued. A stale reread cannot replace the stored observation or prevent independent events from being committed. The worker checks for outstanding updates to observed cards even when their events are outside the 100-item targeted batch or waiting to retry. Deferred attempts back off from 15 minutes up to six hours and become eligible on a later worker scan; Attendance Review shows the next eligible time. A failure reading a previously tracked open/blocked card during normal polling still stops the checkpoint.
+
+Client owners and platform administrators can open **Attendance Review** from Client Setup. The read-only store view shows the completed-through checkpoint, counts of the latest stored observations, blocked timecards with safe reason categories, and pending rereads for the current seller/application/location. It does not expose employee numbers, punch times, raw payloads or credentials, and it does not replay events or mark records accepted by Fourth.
+
+`CrossStoreHold` means the poller found a timecard already recorded at another store for the same client and Square seller. Both stores' latest usable observations are held for reconciliation. The worker does not infer where the hours should be paid or send a transfer or correction to Fourth.
+
 Worker settings live under `squareservice.pipeline.fourth.com/appsettings.json` or environment variables.
+
+`SquareToFourthSales:RefundTracking:<storeIntegrationId>:Enabled` is off by default. If approved and the refund intake migration is applied, it tracks Square refund status independently of Fourth dispatch. It starts at the current closed trading window, advances after successful reads, and periodically rereads stored pending IDs. Check the `RefundCheckpoint` event for deferrals and conflicts. It does not send or approve refund CSVs.
+
+Client owners and platform admins can open **Refund review** from Client Setup to see store checkpoints and filter Square's stored observations by status or conflict. The view is read-only and separates first observed completion from the Square update timestamp. It is not a record of delivery to Fourth.
+
+`SquareOAuthRenewal` runs independently of exports, about every six hours, ahead of the seven-day renewal mark or token expiry. It is off by default. If approved, configure `Enabled`, the exact `Sandbox` or `Production` environment, and a non-empty `BrandIds` allowlist (e.g. `SquareOAuthRenewal__BrandIds__0`); restart the worker after changing registration settings. If the scope is missing or invalid, the job logs a configuration error without checking any credentials. It checks only the current OAuth connection for each active brand and requires explicit app and merchant bindings. It never falls back to another credential or sends data to Fourth. Failed refreshes log `Overdue` after eight days, after expiry, or if the access token or its expiry is missing. Set `SquareOAuthRenewal__AlertOnOverdue=true` and configure `PipelineAlerts` to send a secret-free alert on each scheduled pass that remains overdue. Test production renewal with a separately approved seller before generally enabling it.
 
 ```json
 {
+  "SquareOAuthRenewal": {
+    "Enabled": false,
+    "Environment": "Sandbox",
+    "BrandIds": []
+  },
   "SquareToFourthSales": {
     "CronExpression": "0 0 11 * * ?",
     "CsvOutputDirectory": "C:\\FourthPipeline\\SquareToFourthSales",
@@ -229,14 +264,13 @@ Worker settings live under `squareservice.pipeline.fourth.com/appsettings.json` 
 
 Key behavior:
 
-- `CronExpression`: Quartz cron expression for the worker schedule.
+- `CronExpression`: Quartz cron expression in Europe/London for the nightly pipeline (default 11:00 UK local time, independent of the server timezone). An in-memory trigger that misfires runs once; a stopped worker does not replay missed triggers. The optional store-specific sales recovery is preview-only.
 - `CsvOutputDirectory`: where sales CSV files are written.
-- `SquareToFourthSales:UploadToFourth`: when `false`, generate CSV and write `Generated` run records only. When `true`, require Fourth credentials and upload to Fourth.
+- `SquareToFourthSales:UploadToFourth`: global safety switch, default off. Scheduled delivery additionally requires a production Square authorization and an approved, enabled production connection in `PosGatewayConnections` for the exact store integration. Configure exact URLs and credentials through that store's **POS Gateway connections** portal page (platform admins only). Staging any change disables that row and resets approval; Test cannot be scheduled. Approval also binds the current Square location and Fourth mapping (including revenue centre). If the approved mapping changes, the worker records `DeliveryNotApproved` and generates a preview only; disable the held connection, review the current values, and separately re-approve. Passwords are encrypted with the shared versioned key ring (`SquareOAuthStorage`), bound to the brand, store, environment, endpoint pair, site and username. The nightly worker no longer reads per-store POS Gateway credentials from its configuration. `FileReceived` is not import acceptance.
 - `SquareToFourthSales:RunOnStartup`: triggers the Quartz job immediately when the worker starts. Use for manual backfills/tests, not normal production scheduling.
 - `OverrideStartUtc` / `OverrideEndUtc`: optional replay/backfill window overrides. Leave empty for normal previous-day processing.
 - `XmlOutputDirectory`: where timesheet XML files are written.
-- `SquareToFourthTimesheets:UploadToFourth`: when `false`, generate XML and write `Generated` run records only. When `true`, upload XML to Fourth.
-- `SquareToFourthTimesheets:XmlEndpoint`: Fourth XML endpoint path or URL used for timesheet upload.
+- The legacy timesheet XML is preview-only, off by default, and produces `Generated` run records. Enable it only for an approved store using `SquareToFourthTimesheets:LegacyPreview:<storeIntegrationId>:Enabled`. Remove the retired `SquareToFourthTimesheets:UploadToFourth` and `SquareToFourthTimesheets:XmlEndpoint` settings; they no longer enable an upload.
 - `EmployeeNumberMappings`: global Square team member to Fourth employee mappings.
 - `LocationEmployeeNumberMappings`: per-Square-location overrides.
 
@@ -332,6 +366,32 @@ Run the explicit payment/refund readiness Square replay when sandbox credentials
 dotnet test tests.domain.pipelines.fourth.com\tests.domain.pipelines.fourth.com.csproj --filter "FullyQualifiedName~SquareSandboxReplayTests.ReplayPaymentRefundSandboxSeed_ThenVerifyTenderAndRefundCoverage" --logger "console;verbosity=detailed" --no-build
 ```
 
+For a small sales-only sandbox smoke test, explicitly run
+`SquareSandboxSalesSmokeTests.CreateTwoSandboxSalesAndGenerateFourthCsv` with the sandbox test project.
+Set `FOURTH_PIPELINE_SANDBOX_SQUARE_LOCATION_ID` if the test seller has more than one active location.
+This creates two test orders and payments at the official Square sandbox origin and writes a local CSV
+containing only those orders. Set `FOURTH_PIPELINE_SANDBOX_SALES_REPLAY_RECENT=1` to read the newest
+complete smoke-test pair from the last 30 minutes instead of creating more sales. Neither mode calls
+Fourth or, when run with the configured static sandbox token, proves seller consent, OAuth exchange, or refresh.
+
+For a real Square Sandbox consent and refresh test without the shared portal database, register
+`http://localhost:54731/square-oauth/callback` on the app's **Sandbox** OAuth page. In local PowerShell:
+
+```powershell
+$env:FOURTH_PIPELINE_SANDBOX_OAUTH_APP_ID = Read-Host 'Sandbox application ID'
+$env:FOURTH_PIPELINE_SANDBOX_OAUTH_APP_SECRET = Read-Host 'Sandbox application secret' -MaskInput
+$env:FOURTH_PIPELINE_SANDBOX_SQUARE_LOCATION_ID = Read-Host 'Sandbox test location ID'
+$env:FOURTH_PIPELINE_SANDBOX_SALES_REPLAY_RECENT = '1' # optional: replay the newest test pair
+dotnet test tests.domain.pipelines.fourth.com\tests.domain.pipelines.fourth.com.csproj --filter "FullyQualifiedName~SquareSandboxOAuthSmokeTests.SandboxSellerConsentThenRefreshAndRead" --logger "console;verbosity=normal"
+Remove-Item Env:FOURTH_PIPELINE_SANDBOX_OAUTH_APP_SECRET
+```
+
+With the Square **Sandbox seller Dashboard** already open in the same browser, open the authorization
+URL from the newest `square-sandbox-consent-*.txt` in the Windows temp folder within four minutes.
+The test verifies the callback state, exchanges the code, refreshes the token and reads the specified
+location for the same seller. It keeps the tokens in memory, removes the temporary consent URL, and
+does not test deployed portal persistence or production renewal.
+
 ### Publish Web App
 
 ```powershell
@@ -378,6 +438,24 @@ sc.exe start FourthSquarePipelineWorker
 
 ### One-Off Generate-Only Backfill
 
+For B Bagel, Fourth confirmed POS sales only and a blank Unit ID. Send Rob the Square Major/Family group list and confirm the test store's site and revenue centre codes before submitting a file. Stage the credentials on the correct store's **POS Gateway connections** page as Test. The worker uses the database, not the old local test profile. With the normal database and key-ring environment available, validate the Test row and optionally pin the exact reviewed CSV:
+
+```powershell
+dotnet run --project squareservice.pipeline.fourth.com --no-launch-profile -- --check-pos-gateway-test-config <brand-id> <store-integration-id> [preview-csv [--expected-sha256 <digest> [--reviewed-scope <mapping-sha256> <yyyy-MM-dd>]]]
+```
+
+This checks the sealed credential and endpoint configuration without logging in to Fourth. For pilot evidence, archive the `--preview-pos-sales` report with no holds. Use its `PayloadSha256` for `--expected-sha256`, and its `MappingSha256` plus the independently agreed trading date for `--reviewed-scope`. The check rejects changed bytes, a remapped Square store even when its Fourth site and revenue centre are unchanged, or a file for another day. It does not approve a submission or establish vendor acceptance.
+
+Once a preview CSV has been generated for the chosen B Bagel store/day, extract the exact Major/Family pairs it emits (no scheduler, credentials or vendor calls):
+
+```powershell
+dotnet run --project squareservice.pipeline.fourth.com --no-launch-profile -- --list-pos-gateway-groups <generated-sales-csv>
+```
+
+The JSON lists site, revenue centre codes and trading date alongside the distinct pairs. Exit code 3 means no usable pairs or rows still need classification; investigate before handing the list to Fourth. The report covers only the selected file, not catalog categories that did not sell on that day. For a complete group handoff review the catalog and combine reconciled sample days. The exporter uses Square's reporting category (or an older single category) for both group levels; it does not guess a hierarchy.
+
+To make a scoped sales preview from an existing Square connection without starting Quartz, use the worker with its normal database/key settings and pass `--preview-pos-sales <brand-id> <store-integration-id> <Sandbox|Production> <yyyy-MM-dd> <HH:mm-local-cutover> <new-csv-path>`. It uses the stored access token without refreshing it, requires a confirmed store mapping and closed local day, and writes a local CSV plus group counts, refund counts and explicit holds. The nightly worker uses the same rules before claiming a dispatch. There are no Fourth calls or EF writes in preview mode. Exit code 3 means the CSV needs review; zero means local payload checks passed, not that Fourth accepted it.
+
 For controlled replay/backfill without uploading to Fourth:
 
 ```powershell
@@ -385,7 +463,6 @@ $env:SquareToFourthSales__RunOnStartup = "true"
 $env:SquareToFourthSales__UploadToFourth = "false"
 $env:SquareToFourthSales__OverrideStartUtc = "2026-07-06T23:52:56Z"
 $env:SquareToFourthSales__OverrideEndUtc = "2026-07-07T00:11:50Z"
-$env:SquareToFourthTimesheets__UploadToFourth = "false"
 $env:SquareToFourthTimesheets__OverrideStartUtc = "2026-06-22T07:00:00Z"
 $env:SquareToFourthTimesheets__OverrideEndUtc = "2026-07-07T00:10:28Z"
 dotnet run --project squareservice.pipeline.fourth.com\squareservice.pipeline.fourth.com.csproj --no-launch-profile
@@ -395,20 +472,17 @@ Clear override environment variables after the run. Overrides should not be left
 
 ### Enable Live Fourth Upload
 
-Only enable upload after the Fourth credential test succeeds and Fourth has confirmed the endpoint/scope.
+The current rollout is UK-only. Scheduled sales and the scoped sales preview check for a GB Square location with GBP and hold mixed or unverified currency amounts. Non-GBP sandbox previews can still be generated but are not eligible for delivery. The Test CSV preflight rejects non-GBP sales rows and verifies each check in the exact local file: paid items plus modifiers must match the close, and the close plus separate tips and charges must match the collected tenders. This is a file consistency check, not a comparison to Square source data or proof of Fourth acceptance.
 
-1. Confirm `CredentialType=FourthBaseCredential` exists for the brand.
-2. Confirm `ClientId`, `ClientSecret`, `BaseEndpoint`, and scope are populated.
-3. Use `/BaseCredentials/Index` -> `Test Creds`.
-4. Set:
+Keep `SquareToFourthSales:UploadToFourth` off for generate-only runs. The scheduled Square worker does not send attendance to Fourth: legacy XML is preview-only and normalized attendance is source-only. Fourth 5b, 5c and 5d each require a verified route-specific adapter before any delivery.
 
-```powershell
-$env:SquareToFourthSales__UploadToFourth = "true"
-$env:SquareToFourthTimesheets__UploadToFourth = "true"
-$env:SquareToFourthTimesheets__XmlEndpoint = "Fourth-provided-timesheet-endpoint"
-```
+POS dispatch requires the `20261118131408_PosSalesSubmissionLedger` migration and the scheduled, last closed store-local trading day. Setting either UTC override is preview-only (`OverridePreview`), even if the dates cover a full trading day and uploads are enabled. The worker claims the store/day before contacting Fourth and records the exact CSV's SHA-256 and delivery outcome. `AuthenticationFailed` means the gateway did not return a usable token and the worker did not post a CSV; the claim still prevents automatic replay. If the process dies or the upload outcome is ambiguous, reconcile the stored hash and filename with Fourth before any correction.
 
-5. Start with a narrow backfill window and inspect `PipelineRunRecords` before enabling the normal schedule.
+**Operations → POS Sales Submissions** (requires `20261118131851_PosSalesReconciliation`) shows the delivery claim and append-only review history. A platform administrator can record Fourth's confirmation of import, non-import, or a required correction with a case reference and evidence. A fresh dispatch claim is held from review for 15 minutes. Do not put credentials or employee/customer personal data in the note. Review records neither release the claim nor send a correction; preserve the claim and confirm the correction protocol with Fourth before building any replay path.
+
+For an offline correction comparison, run `--compare-pos-sales-correction <recorded-prior-sha256> <prior-csv> <candidate-csv>`. It refuses a prior file that doesn't match the ledger hash, and compares only matching CSV schemas and destination scope. It reports added, missing and changed transaction IDs, plus cases that need source-identity review (e.g. a changed tender without a payment ID). Exit code 3 means differences were found. The report does not approve a resend or generate deletion rows.
+
+Once a feed passes its [test and release gates](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md#release-evidence), use the [production runbook](deploy/PRODUCTION_DEPLOYMENT.md) for a scoped rollout. Verify Square consent and refresh for the seller, confirm route-specific Fourth credentials and mappings, and test one store/period with vendor-side reconciliation before enabling a production pilot. A generic `Test Creds` success or an HTTP 2xx is not acceptance. If the worker cannot isolate the approved store and route, leave uploads disabled. No Square scheduling write permission is needed for the outbound sales or timecard feeds.
 
 ## Verification Artifacts
 
@@ -495,8 +569,9 @@ The worker sales window includes nearby failed sandbox attempts, so it contains 
 
 ## Remaining Operational Work
 
-- Obtain production Fourth `ClientId`, `ClientSecret`, OAuth scope, API base URL, and timesheet XML endpoint.
-- Enable and test live Fourth upload with a narrow backfill window.
+- Complete the sales reconciliation/mapping and POS Gateway request tests, then get customer-specific POS test access and one-store/day acceptance before live enablement.
+- Obtain current T&A 5b/5c/5d contracts and separate test configurations, prove acceptance per variant and confirm the seller's route. Verify production Square OAuth and refresh separately.
+- Scope published Fourth rotas in Square only if requested; do not add schedule write consent to core onboarding by default.
 - Supply SMTP settings and enable `PipelineAlerts`.
 - Triage the `14` existing build warnings when time allows; they did not block the latest build or tests.
 - Decide whether the legacy `service.pipeline.fourth.com` Topshelf service is still needed; otherwise keep it out of the Square deployment.

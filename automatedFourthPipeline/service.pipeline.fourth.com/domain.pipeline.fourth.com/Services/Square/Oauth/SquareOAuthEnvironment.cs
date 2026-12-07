@@ -41,6 +41,10 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
         public string[] Scopes { get; set; }
         public int? SquareOAuthApplicationId { get; set; }
         public DateTime CreatedAtUtc { get; set; }
+        public int? InviteId { get; set; }
+        public string BrowserBindingHash { get; set; }
+        public string ExpectedMerchantId { get; set; }
+        public string InventoryLocationId { get; set; }
 
         public static SquareOAuthPendingAuthorization FromStoredValue(string value)
         {
@@ -52,24 +56,17 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
             try
             {
                 var pending = JsonSerializer.Deserialize<SquareOAuthPendingAuthorization>(value);
-                if (!string.IsNullOrWhiteSpace(pending?.Nonce))
-                {
-                    pending.Environment = SquareOAuthEnvironment.Normalize(pending.Environment);
+                if (!string.IsNullOrWhiteSpace(pending?.Nonce) && pending.SquareOAuthApplicationId > 0 &&
+                    pending.CreatedAtUtc != DateTime.MinValue &&
+                    (pending.Environment == SquareOAuthEnvironment.Sandbox || pending.Environment == SquareOAuthEnvironment.Production))
                     return pending;
-                }
             }
             catch (JsonException)
             {
-                // Accept the pre-environment nonce format while an in-flight legacy OAuth request completes.
+                // An unstructured or undated legacy nonce cannot prove its binding or expiry.
             }
 
-            return new SquareOAuthPendingAuthorization
-            {
-                Nonce = value,
-                Environment = SquareOAuthEnvironment.Production,
-                Scopes = Array.Empty<string>(),
-                CreatedAtUtc = DateTime.MinValue
-            };
+            return null;
         }
     }
 

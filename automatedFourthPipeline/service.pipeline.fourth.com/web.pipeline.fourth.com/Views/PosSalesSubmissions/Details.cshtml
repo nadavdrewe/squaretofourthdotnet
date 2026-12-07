@@ -1,0 +1,46 @@
+@model web.pipeline.fourth.com.Controllers.PosSalesSubmissionDetails
+@{ ViewData["Title"] = "POS sales submission"; }
+<h1>POS sales submission</h1>
+<p><a asp-action="Index">Back to submissions</a></p>
+<dl>
+    <dt>Fourth site and trading date</dt><dd>@Model.Submission.FourthSiteCode · @Model.Submission.TradingDate.ToString("yyyy-MM-dd")</dd>
+    <dt>Sales window (UTC)</dt><dd>@Model.Submission.PeriodStartUtc.ToString("u") to @Model.Submission.PeriodEndUtc.ToString("u")</dd>
+    <dt>Delivery</dt><dd>@Model.Submission.Status (HTTP @(Model.Submission.HttpStatusCode?.ToString() ?? "not recorded"))</dd>
+    <dt>Claimed (UTC)</dt><dd>@Model.Submission.ClaimedAtUtc.ToString("u")</dd>
+    <dt>Gateway</dt><dd>@Model.Submission.GatewayOrigin</dd>
+    <dt>File</dt><dd>@Model.Submission.FileName · @Model.Submission.RowCount rows · @Model.Submission.PayloadBytes bytes</dd>
+    <dt>SHA-256</dt><dd><code>@Model.Submission.PayloadSha256</code></dd>
+</dl>
+<h2>Reconciliation history</h2>
+@if (Model.Reviews.Count == 0)
+{
+    <p>No reconciliation decision recorded.</p>
+}
+@foreach (var review in Model.Reviews)
+{
+    <div class="mb-3">
+        <strong>@review.Decision</strong> · @review.RecordedAtUtc.ToString("u") · @review.ActorId
+        <p>Fourth reference: @review.FourthReference</p><p>@review.ChangelogNote</p>
+    </div>
+}
+@if (Model.CanReview)
+{
+    <h2>Record Fourth's decision</h2>
+    <p>This records evidence only. It does not change the original delivery record or send another file.</p>
+    <form asp-action="Review" asp-route-id="@Model.Submission.Id" method="post">
+        <input type="hidden" name="expectedRevision" value="@(Model.Reviews.FirstOrDefault()?.Revision ?? 0)" />
+        <div class="form-group"><label for="decision">Decision</label>
+            <select class="form-control" id="decision" name="decision" required>
+                <option value="">Select a decision</option>
+                <option value="ImportConfirmed">Fourth confirmed the import</option>
+                <option value="NotImportedConfirmed">Fourth confirmed no import</option>
+                <option value="CorrectionRequired">Fourth confirmed a correction is required</option>
+            </select>
+        </div>
+        <div class="form-group"><label for="fourthReference">Fourth case or receipt reference</label>
+            <input class="form-control" id="fourthReference" name="fourthReference" maxlength="255" required /></div>
+        <div class="form-group"><label for="note">Evidence and outcome</label>
+            <textarea class="form-control" id="note" name="note" maxlength="1000" required></textarea></div>
+        <button type="submit" class="btn btn-primary">Record decision</button>
+    </form>
+}

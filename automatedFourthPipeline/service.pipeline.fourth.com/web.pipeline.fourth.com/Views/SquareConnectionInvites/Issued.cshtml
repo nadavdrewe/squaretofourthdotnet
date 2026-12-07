@@ -1,0 +1,21 @@
+@model web.pipeline.fourth.com.Controllers.SquareConnectionInviteIssued
+@{ ViewData["Title"] = "Square connection code ready"; }
+<h1>Square connection code ready</h1>
+<p>Send this page address and code privately to the Square merchant. The code is shown here only once.</p>
+<dl>
+    <dt>Connection page</dt><dd><a href="@Model.PublicUrl">@Model.PublicUrl</a></dd>
+    <dt>One-time code</dt><dd><code>@Model.Code</code></dd>
+    <dt>Environment</dt><dd>@Model.Environment</dd>
+    <dt>Access</dt><dd>@(Model.IncludeAttendance ? "POS sales and worked hours" : "POS sales")</dd>
+    <dt>Expires (UTC)</dt><dd>@Model.ExpiresAtUtc.ToString("u")</dd>
+</dl>
+<p>Only the most recently generated code works. Generating another one cancels this invitation.</p>
+<details>
+    <summary>Testing as the merchant on this device?</summary>
+    <p>Use this once instead of copying the code. Only continue if you intend to sign in as the merchant yourself.</p>
+    <form asp-controller="SquareConnect" asp-action="Index" method="post" asp-antiforgery="true">
+        <input type="hidden" name="code" value="@Model.Code" />
+        <button type="submit" class="btn btn-primary">Start Square sign-in with this code</button>
+    </form>
+</details>
+<a asp-action="Manage" asp-route-brandId="@Model.BrandId">Manage invitations</a>

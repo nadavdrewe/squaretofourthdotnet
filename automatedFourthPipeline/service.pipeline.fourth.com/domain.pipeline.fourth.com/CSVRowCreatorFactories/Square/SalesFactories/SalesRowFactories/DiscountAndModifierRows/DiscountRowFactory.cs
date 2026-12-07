@@ -23,12 +23,13 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Dis
 
      string terminalCode,
      string terminalDesc,
-            string categoryName)
+            string categoryName,
+            Money lineAllocation = null)
         {
             var discountRow = BaseSquareRowFactory.Create(employee, squareOrder, unitId, siteLocationCode, newRecordActivityCode.ToString());
 
 
-            var discountAmount = Convert.ToDecimal(discount.AppliedMoney.Amount).DivideBy100();
+            var appliedMoney = lineAllocation ?? discount.AppliedMoney;
 
             //now set props for this type and return
             discountRow.TransactionTypeCode = TransactionTypeCodes.DISC_ITEM;
@@ -36,7 +37,7 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Dis
             //discount
             discountRow.DeductionCode = discount.CatalogObjectId;
             discountRow.DeductionDesc = discount.Name;
-            discountRow.Deduction = Convert.ToDecimal(discount.AppliedMoney.Amount) / 100.00M;
+            discountRow.Deduction = Convert.ToDecimal(appliedMoney.Amount) / 100.00M;
             discountRow.DeductionConv = 0.00M;
 
             //set terminal desc - these come from 'Device'
@@ -52,7 +53,7 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Dis
             discountRow.FamilyGroupDesc = categoryName;
             discountRow.SubGroupDesc = categoryName;
 
-            discountRow.Currency = discount.AppliedMoney.Currency?.ToString() ?? "";
+            discountRow.Currency = appliedMoney.Currency?.ToString() ?? "";
 
             //set to default nothing
             discountRow.TenderAmount = 0.00M;

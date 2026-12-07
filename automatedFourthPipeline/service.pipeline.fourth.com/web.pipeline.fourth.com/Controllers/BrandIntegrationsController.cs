@@ -16,6 +16,7 @@ using System.IO;
 using CsvHelper;
 using web.pipeline.fourth.com.Services;
 using System.Globalization;
+using Microsoft.Extensions.Configuration;
 
 namespace web.pipeline.fourth.com.Controllers
 {
@@ -24,13 +25,19 @@ namespace web.pipeline.fourth.com.Controllers
     {
         private readonly FourthPipelineContext _context;
         private readonly SquareCredentialService _squareCredentialService;
+        private readonly IConfiguration _configuration;
+        private readonly ClientAccessService _access;
 
         public BrandIntegrationsController(
             FourthPipelineContext context,
-            SquareCredentialService squareCredentialService)
+            SquareCredentialService squareCredentialService,
+            IConfiguration configuration,
+            ClientAccessService access)
         {
             _context = context;
             _squareCredentialService = squareCredentialService;
+            _configuration = configuration;
+            _access = access;
         }
 
         [HttpGet]
@@ -58,7 +65,7 @@ namespace web.pipeline.fourth.com.Controllers
             {
                 var results = await GenerateSquareTestDataAsync(
                     brandIntegrationId,
-                    transactionDate?.Date ?? DateTime.UtcNow.Date.AddDays(-1));
+                    transactionDate?.Date);
                 return Ok(results);
             }
             catch (Exception ex)
@@ -76,12 +83,13 @@ namespace web.pipeline.fourth.com.Controllers
 
         private async Task<IList<GenerateSquareTestDataResult>> GenerateSquareTestDataAsync(
             int brandIntegrationId,
-            DateTime transactionDate)
+            DateTime? transactionDate)
         {
+            var asOfUtc = DateTimeOffset.UtcNow;
             var integration = await _context.BrandIntegrations
                 .Include(x => x.Brand)
                 .FirstOrDefaultAsync(x => x.Id == brandIntegrationId);
-            if (integration?.Brand == null)
+            if (integration?.Brand == null || !await _access.CanAccessBrandAsync(User, integration.BrandId))
             {
                 throw new InvalidOperationException("The selected integration was not found.");
             }
@@ -136,8 +144,39 @@ namespace web.pipeline.fourth.com.Controllers
                     continue;
                 }
 
-                await generator.GatherDataForLocation(transactionDate, transactionDate.AddDays(1), squareLocation);
-                var rows = generator.CreateSalesRows(fourthConfig.UnitId);
+                var destination = new FourthSalesExportContext(squareLocation.Id, fourthConfig);
+                var storeGenerator = new SquareToFourthCSVGenerator(accessToken, _squareCredentialService.GetApiBaseUrl(squareCredential))
+                {
+                    _squareBrandSalesDataset = generator._squareBrandSalesDataset
+                };
+                SquareSalesTradingClock clock;
+                try
+                {
+                    clock = SquareSalesTradingClock.ForSales(squareLocation.Timezone,
+                        _configuration[$"SquareToFourthSales:StoreTradingDayCutovers:{storeIntegration.Id}"],
+                        _configuration["SquareToFourthSales:TradingDayCutover"]);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or TimeZoneNotFoundException or InvalidTimeZoneException)
+                {
+                    errors.Add($"{storeIntegration.Store?.Name ?? "Store"}: {ex.Message}");
+                    continue;
+                }
+                var day = transactionDate.HasValue
+                    ? DateOnly.FromDateTime(transactionDate.Value)
+                    : clock.TradingDate(asOfUtc).AddDays(-1);
+                var (startUtc, endUtc) = clock.Window(day);
+                if (endUtc > asOfUtc)
+                {
+                    errors.Add($"{storeIntegration.Store?.Name ?? "Store"}: {day:yyyy-MM-dd} is not a closed trading day.");
+                    continue;
+                }
+                var storeGatherResult = await storeGenerator.GatherDataForLocation(startUtc, endUtc, squareLocation, clock);
+                if (storeGatherResult.DataGatherResult != domain.pipeline.fourth.com.Enums.DataGatherResult.Complete)
+                {
+                    errors.Add($"{storeIntegration.Store?.Name}: Square data was not available for this location/window. {storeGatherResult.Exception?.Message}");
+                    continue;
+                }
+                var rows = storeGenerator.CreateSalesRows(destination);
                 using var writer = new StringWriter(CultureInfo.InvariantCulture);
                 using (var csv = new CsvWriter(writer, CultureInfo.InvariantCulture))
                 {
@@ -146,7 +185,7 @@ namespace web.pipeline.fourth.com.Controllers
 
                 results.Add(new GenerateSquareTestDataResult
                 {
-                    csvName = $"{transactionDate:yyyy_MM_dd}_{ToSafeFileSegment(brand.Name)}_{ToSafeFileSegment(storeIntegration.Store?.Name)}_SquareToFourth_Test.csv",
+                    csvName = $"{day:yyyy_MM_dd}_{ToSafeFileSegment(brand.Name)}_{ToSafeFileSegment(storeIntegration.Store?.Name)}_SquareToFourth_Test.csv",
                     csvString = writer.ToString(),
                     errors = new List<string>()
                 });
@@ -242,9 +281,14 @@ namespace web.pipeline.fourth.com.Controllers
                                     }
                                     var thisLocation = allLocationsForBrand.First(x => x.Id == squareConfigForStore.LocationId);
 
-                                    await dataGen.GatherDataForLocation(startDate, endDate, thisLocation);
-
-                                    var dataToSend = dataGen.CreateSalesRows(fourthConfigForStore.UnitId);
+                                    var storeGenerator = new SquareToFourthCSVGenerator(accessToken, _squareCredentialService.GetApiBaseUrl(squareCredsForBrand))
+                                    {
+                                        _squareBrandSalesDataset = dataGen._squareBrandSalesDataset
+                                    };
+                                    var storeGatherResult = await storeGenerator.GatherDataForLocation(startDate, endDate, thisLocation);
+                                    if (storeGatherResult.DataGatherResult != domain.pipeline.fourth.com.Enums.DataGatherResult.Complete)
+                                        throw new InvalidOperationException("Square data could not be gathered for the mapped store.", storeGatherResult.Exception);
+                                    var dataToSend = storeGenerator.CreateSalesRows(new FourthSalesExportContext(thisLocation.Id, fourthConfigForStore));
 
                                     var baseFileName = @"c:\test\";
                                     var csvName = String.Format("{0}_{1}_{2}_SquareTestsPipeline.csv", transactionDate.ToString("yyyy_MM_dd"), brand.Name, squareToFourthStoreIntegration.Store.Name);

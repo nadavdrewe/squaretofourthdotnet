@@ -57,7 +57,7 @@ namespace web.pipeline.fourth.com.Controllers
             }
 
             var application = Map(input, new SquareOAuthApplication());
-            if (!_configurationService.TryValidate(application, out _, out var validationError))
+            if (!_configurationService.TryValidate(application, out _, out var validationError, requireActive: false))
             {
                 ModelState.AddModelError(string.Empty, validationError);
             }
@@ -68,7 +68,7 @@ namespace web.pipeline.fourth.com.Controllers
                 ModelState.AddModelError(nameof(input.ApplicationId), "That Square application already exists in this environment.");
             }
 
-            if (ModelState.IsValid)
+            if (ModelState.IsValid && TryProtectSecret(application, null))
             {
                 application.WhenCreatedUTC = DateTime.UtcNow;
                 application.WhenUpdatedUTC = application.WhenCreatedUTC;
@@ -119,13 +119,21 @@ namespace web.pipeline.fourth.com.Controllers
 
             ValidateEnvironment(input.Environment);
             var existingSecret = application.ClientSecret;
-            Map(input, application);
-            if (string.IsNullOrWhiteSpace(input.ClientSecret))
+            var submittedSecret = input.ClientSecret?.Trim();
+            if (string.IsNullOrWhiteSpace(submittedSecret))
             {
-                application.ClientSecret = existingSecret;
+                try { submittedSecret = SquareOAuthSecretStorage.FromEnvironment().ReadAppSecret(application); }
+                catch (InvalidOperationException)
+                {
+                    ModelState.AddModelError(string.Empty, "The existing Square key is unavailable. Configure it or provide a replacement application secret.");
+                    PopulateEnvironmentList(input.Environment);
+                    return View(input);
+                }
             }
+            Map(input, application);
+            application.ClientSecret = submittedSecret;
 
-            if (!_configurationService.TryValidate(application, out _, out var validationError))
+            if (!_configurationService.TryValidate(application, out _, out var validationError, requireActive: false))
             {
                 ModelState.AddModelError(string.Empty, validationError);
             }
@@ -137,7 +145,7 @@ namespace web.pipeline.fourth.com.Controllers
                 ModelState.AddModelError(nameof(input.ApplicationId), "That Square application already exists in this environment.");
             }
 
-            if (ModelState.IsValid)
+            if (ModelState.IsValid && TryProtectSecret(application, existingSecret))
             {
                 application.WhenUpdatedUTC = DateTime.UtcNow;
                 await _context.SaveChangesAsync();
@@ -147,6 +155,29 @@ namespace web.pipeline.fourth.com.Controllers
 
             PopulateEnvironmentList(input.Environment);
             return View(input);
+        }
+
+        private bool TryProtectSecret(SquareOAuthApplication application, string prior)
+        {
+            try
+            {
+                var storage = SquareOAuthSecretStorage.FromEnvironment();
+                storage.RequireWritable(prior);
+                var protectedSecret = storage.WriteAppSecret(application, application.ClientSecret);
+                if (protectedSecret.Length > 1024)
+                {
+                    ModelState.AddModelError(nameof(SquareOAuthApplicationInputModel.ClientSecret),
+                        "The Square application secret is too long for protected storage.");
+                    return false;
+                }
+                application.ClientSecret = protectedSecret;
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                ModelState.AddModelError(string.Empty, "The Square application secret could not be protected. Check the Square key configuration.");
+                return false;
+            }
         }
 
         private static SquareOAuthApplication Map(

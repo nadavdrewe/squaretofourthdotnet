@@ -1,0 +1,72 @@
+@model web.pipeline.fourth.com.Controllers.SquareConnectionInviteInput
+@using web.pipeline.fourth.com.Controllers
+@{
+    ViewData["Title"] = "Square connection invitations";
+    var invites = (IEnumerable<SquareConnectionInviteSummary>)ViewData["Invites"];
+    var applications = (Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewData["Applications"];
+}
+<h1>Square connection invitations</h1>
+@if (TempData["InviteSetup"] is string setupMessage)
+{
+    <div class="alert alert-info">@setupMessage</div>
+}
+<p>Integration: <strong>@ViewData["BrandName"]</strong>. Owner contact: @(ViewData["OwnerContact"] ?? "not set").</p>
+<p>Send the public connection page and code privately to the person who can approve access in Square. They do not get a portal account or change the integration configuration.</p>
+@if (ViewData["BrandActive"] is true)
+{
+    <form asp-action="Issue" method="post" asp-antiforgery="true" class="mb-4">
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <input asp-for="BrandId" type="hidden" />
+        <div class="form-group">
+            <label asp-for="ApplicationId">Square OAuth application</label>
+            <select asp-for="ApplicationId" asp-items="applications" class="form-control"></select>
+        </div>
+        <div class="form-group">
+            <label asp-for="ExpectedMerchantId">Expected Square merchant ID (optional)</label>
+            <input asp-for="ExpectedMerchantId" class="form-control" autocomplete="off" />
+            <small>If provided, Square must return this exact merchant ID. This is not the merchant's email.</small>
+        </div>
+        <div class="form-group">
+            <label asp-for="IncludeAttendance">Permissions to request on Square</label>
+            <select asp-for="IncludeAttendance" class="form-control" required>
+                <option value="">Select the feeds this customer needs</option>
+                <option value="false">POS sales only</option>
+                <option value="true">POS sales and worked hours (timecards)</option>
+            </select>
+            <span asp-validation-for="IncludeAttendance" class="text-danger"></span>
+        </div>
+        <button type="submit" class="btn btn-primary">Generate one-time code</button>
+        <p class="mt-2">The code is valid for @shared.pipeline.fourth.com.CustomerInvitationLifetime.MinimumHours hours and can connect Square once. An interrupted sign-in can be retried after 10 minutes with the same unexpired code. Issuing a new code cancels any previous unfinished attempt on this integration.</p>
+    </form>
+}
+else
+{
+    <p>Activate this integration before issuing a code.</p>
+}
+@if (invites.Any())
+{
+    <h2>Recent invitations</h2>
+    <table class="table">
+        <thead><tr><th>Expires (UTC)</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var invite in invites)
+        {
+            <tr>
+                <td>@invite.ExpiresAtUtc.ToString("u")</td>
+                <td>@(invite.RevokedAtUtc != null ? "Cancelled" : invite.RedeemedAtUtc != null ? "Sign-in started — check Merchant status for completion" : invite.ExpiresAtUtc <= DateTime.UtcNow ? "Expired" : "Ready")</td>
+                <td>
+                    @if (invite.RevokedAtUtc == null)
+                    {
+                        <form asp-action="Revoke" method="post" asp-antiforgery="true">
+                            <input type="hidden" name="brandId" value="@Model.BrandId" />
+                            <input type="hidden" name="inviteId" value="@invite.Id" />
+                            <button type="submit" class="btn btn-outline-secondary btn-sm">Cancel invitation</button>
+                        </form>
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+<a asp-controller="ClientSetup" asp-action="Index">Back to Client Setup</a>

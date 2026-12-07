@@ -20,6 +20,13 @@ namespace data.pipeline.fourth.com.Models.Configs.Store
         public string SiteLocationCode { get; set; }
         public string RevenueCenter { get; set; }
 
+        [StringLength(255)]
+        [Display(Name = "Revenue centre description")]
+        public string RevenueCenterDescription { get; set; }
+
+        [Display(Name = "Sales destination codes confirmed with Fourth")]
+        public bool MappingsConfirmed { get; set; }
+
         public FourthSalesRevenueCenterMappingType RevenueCenterMappingType { get; set; } = FourthSalesRevenueCenterMappingType.None;
         /// <summary>
         /// Depending on what setup is, could be revenue center by category or by store (or something else..)

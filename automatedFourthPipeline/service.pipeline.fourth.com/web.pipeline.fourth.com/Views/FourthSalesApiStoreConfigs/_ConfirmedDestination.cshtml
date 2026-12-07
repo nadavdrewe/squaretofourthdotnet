@@ -1,0 +1,12 @@
+@model data.pipeline.fourth.com.Models.Configs.Store.FourthSalesApiStoreConfig
+<div class="form-group">
+    <label asp-for="RevenueCenterDescription" class="control-label"></label>
+    <input asp-for="RevenueCenterDescription" class="form-control" maxlength="255" />
+    <span asp-validation-for="RevenueCenterDescription" class="text-danger"></span>
+</div>
+<div class="form-group form-check">
+    <label class="form-check-label">
+        <input class="form-check-input" asp-for="MappingsConfirmed" /> @Html.DisplayNameFor(model => model.MappingsConfirmed)
+    </label>
+</div>
+<p class="text-muted">Unit ID is optional unless Fourth requires it. Confirm the sales site and revenue centre code/description before exporting. Category-based mappings are not supported yet. Workforce uses its own location mapping.</p>

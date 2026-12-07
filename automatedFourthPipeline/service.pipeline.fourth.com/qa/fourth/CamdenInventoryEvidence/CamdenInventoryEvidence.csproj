@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../domain.pipeline.fourth.com/Services/Square/SquareToFourthSalesApi/SquareSalesTradingClock.cs" Link="Shared/SquareSalesTradingClock.cs" />
+    <Compile Include="../../../com.fourth.pipeline.pos/Model/TransactionDataset.cs" Link="Shared/TransactionDataset.cs" />
+    <Compile Include="../../../com.fourth.pipeline.pos/Model/Interfaces/IAmSalesCSV.cs" Link="Shared/IAmSalesCSV.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,23 @@
+@model IReadOnlyList<web.pipeline.fourth.com.Controllers.RefundReviewStore>
+@{ ViewData["Title"] = "Square refund review"; }
+<div class="page-header"><h1>Square refund review</h1></div>
+<p>Review Square refund status by store. These records do not show a refund or correction delivered to Fourth.</p>
+@if (Model.Count == 0)
+{
+    <p>No refund checkpoints are available for your client access yet.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Client</th><th>Store</th><th>Update search through (UTC)</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var store in Model)
+            {
+                <tr><td>@store.Brand</td><td>@store.Store</td><td>@store.CompletedThroughUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                    <td><a asp-action="Details" asp-route-id="@store.StoreIntegrationId">Review refunds</a></td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

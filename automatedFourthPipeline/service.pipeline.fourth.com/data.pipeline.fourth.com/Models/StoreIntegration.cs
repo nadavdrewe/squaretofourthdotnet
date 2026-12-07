@@ -47,6 +47,7 @@ namespace data.pipeline.fourth.com.Models
         /// </summary>
         public virtual ICollection<RevelStoreConfig> RevelStoreConfigs { get; set; }
         public virtual ICollection<FourthSalesApiStoreConfig> FourthSalesApiStoreConfigs { get; set; }
+        public virtual FourthWorkforceStoreConfig FourthWorkforceStoreConfig { get; set; }
         public virtual ICollection<LightspeedRestoStoreConfig> LightspeedRestoStoreConfig { get; set; }
         public virtual ICollection<SquareStoreConfig> SquareStoreConfigs { get; set; }
         public virtual ICollection<SquareEmployeeMapping> SquareEmployeeMappings { get; set; }

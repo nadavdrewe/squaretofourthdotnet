@@ -3,6 +3,7 @@ using Square;
 using Square.Payments;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -13,8 +14,14 @@ namespace square.pipeline.fourth.com.Services
     /// </summary>
     public class PaymentsService : BaseService
     {
-        public PaymentsService(string accessToken, string baseUrl = null) : base(accessToken, baseUrl)
+        public PaymentsService(string accessToken, string baseUrl = null, HttpClient httpClient = null) : base(accessToken, baseUrl, httpClient)
         {
+        }
+
+        public async Task<Payment> GetPaymentByIdAsync(string paymentId)
+        {
+            var response = await _client.Payments.GetAsync(new GetPaymentsRequest { PaymentId = paymentId });
+            return response.Payment ?? throw new InvalidOperationException("Square did not return the linked payment.");
         }
 
         public async Task<IEnumerable<Payment>> GetPaymentsForLocationByDateTimeUTC(string locationId,

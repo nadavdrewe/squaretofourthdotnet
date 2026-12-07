@@ -1,0 +1,39 @@
+@model domain.pipeline.fourth.com.Services.Square.Oauth.SquareBackupRestoreResult
+@{ Layout = null; var accessToken = Model.TakeAccessToken(); }
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Square connection restored</title></head>
+<body>
+    <main>
+        <h1>Square connection restored</h1>
+        <p>Square business: <strong>@ViewData["RestoreSellerName"]</strong> · Audit entry @Model.AuditId</p>
+        <details><summary>Technical details</summary>Seller ID: @Model.MerchantId · Local Square app @Model.ApplicationId</details>
+        @if (accessToken != null)
+        {
+            <h2>Square bearer access token</h2>
+            <p>Shown only on this restore response. Use it only in an approved tool. Do not paste it into chat, tickets, or logs.</p>
+            <pre id="square-access-token">@accessToken</pre>
+            <button type="button" id="hide-square-token" hidden>Hide token</button>
+            <p id="square-token-hidden" hidden>The token has been cleared from this view.</p>
+            <script nonce="@ViewData["RevealNonce"]">
+                (() => {
+                    const token = document.getElementById('square-access-token');
+                    const button = document.getElementById('hide-square-token');
+                    const hide = () => {
+                        token.textContent = '';
+                        token.hidden = true;
+                        button.hidden = true;
+                        document.getElementById('square-token-hidden').hidden = false;
+                    };
+                    button.hidden = false;
+                    button.addEventListener('click', hide);
+                    window.addEventListener('pagehide', hide);
+                    window.addEventListener('pageshow', event => { if (event.persisted) hide(); });
+                })();
+            </script>
+        }
+        <p>The refresh token is not displayed.</p>
+        <a asp-controller="ClientSetup" asp-action="Index">Back to Client Setup</a>
+    </main>
+</body>
+</html>

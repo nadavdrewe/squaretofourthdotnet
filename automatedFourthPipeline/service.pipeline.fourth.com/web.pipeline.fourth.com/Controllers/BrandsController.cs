@@ -313,7 +313,8 @@ namespace web.pipeline.fourth.com.Controllers
                             WhenCreatedUTC = DateTime.UtcNow,
                             WhenUpdatedUTC = DateTime.UtcNow,
                             Active = true,
-                            SiteLocationCode = storeAndLocation.Location.Id,
+                            // Fourth codes must be supplied/confirmed explicitly, not inferred from Square.
+                            SiteLocationCode = null,
                             RevenueCenter = thisRevenueCenter,
                             RevenueCenterMappingType = revenueCenters,
                             UnitId = unitID

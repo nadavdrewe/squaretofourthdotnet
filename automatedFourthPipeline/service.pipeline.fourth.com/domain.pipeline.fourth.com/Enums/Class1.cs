@@ -16,5 +16,6 @@ namespace domain.pipeline.fourth.com.Enums
     {
         public DataGatherResult DataGatherResult { get; set; }
         public Exception Exception { get; set; }
+        public int CompletedPaymentsWithoutSalesRows { get; set; }
     }
 }

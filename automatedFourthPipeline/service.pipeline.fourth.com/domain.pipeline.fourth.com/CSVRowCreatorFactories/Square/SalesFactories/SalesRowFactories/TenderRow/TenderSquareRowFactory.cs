@@ -5,6 +5,7 @@ using com.fourth.pipeline.pos.Model;
 using Square;
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.TenderRow
@@ -23,12 +24,15 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ten
         {
             var tenderRow = BaseSquareRowFactory.Create(employee, squareOrder, unitId, siteLocationCode, newRecordActivityCode.ToString());
 
-            var tenderAmount = Convert.ToDecimal(actualTender.AmountMoney?.Amount ?? payment?.AmountMoney?.Amount ?? 0).DivideBy100();
+            var totalMoney = actualTender.AmountMoney ?? payment?.TotalMoney;
+            var tenderAmount = totalMoney?.Amount is long total
+                ? Convert.ToDecimal(total).DivideBy100()
+                : (Convert.ToDecimal(payment?.AmountMoney?.Amount ?? 0) + (payment?.TipMoney?.Amount ?? 0)).DivideBy100();
 
             //now set props for this type and return
             tenderRow.TransactionTypeCode = TransactionTypeCodes.TENDER;
 
-            tenderRow.Currency = actualTender.AmountMoney.Currency?.ToString() ?? "";
+            tenderRow.Currency = (totalMoney?.Currency ?? payment?.AmountMoney?.Currency)?.ToString() ?? "";
             tenderRow.TenderAmount = tenderAmount;
             tenderRow.TenderAmountConv = tenderAmount;
             var tenderType = payment?.SourceType ?? actualTender.Type.Value ?? "";
@@ -88,6 +92,8 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ten
             string terminalDesc)
         {
             var tenderRow = BaseSquareRowFactory.Create(employee, squareOrder, unitId, siteLocationCode, newRecordActivityCode.ToString());
+            var refundKey = Encoding.UTF8.GetBytes($"{siteLocationCode}:{refund.Id}");
+            tenderRow.TransactionId = "R-" + Convert.ToHexString(SHA256.HashData(refundKey))[..46];
 
             var refundAmount = Convert.ToDecimal(refund.AmountMoney?.Amount ?? 0).DivideBy100() * -1;
             var tenderType = refundedPayment?.SourceType ?? (refundedTender != null ? refundedTender.Type.Value : "REFUND");

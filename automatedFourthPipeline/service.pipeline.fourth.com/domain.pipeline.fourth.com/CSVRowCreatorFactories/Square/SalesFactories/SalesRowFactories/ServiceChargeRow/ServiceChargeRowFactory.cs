@@ -19,8 +19,7 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ser
             string terminalCode,
             string terminalDesc)
         {
-            var amountMoney = serviceCharge.TotalMoney ?? serviceCharge.AppliedMoney ?? serviceCharge.AmountMoney;
-            var taxMoney = serviceCharge.TotalTaxMoney;
+            var amountMoney = serviceCharge.TotalMoney ?? serviceCharge.AppliedMoney;
             return Create(
                 employee,
                 squareOrder,
@@ -28,7 +27,6 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ser
                 serviceCharge.CatalogObjectId,
                 serviceCharge.Name,
                 amountMoney,
-                taxMoney,
                 unitId,
                 siteLocationCode,
                 newRecordActivityCode,
@@ -55,7 +53,6 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ser
                 "TIP",
                 "Tip",
                 tipMoney,
-                null,
                 unitId,
                 siteLocationCode,
                 newRecordActivityCode,
@@ -70,7 +67,6 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ser
             string plu,
             string description,
             Money amountMoney,
-            Money taxMoney,
             string unitId,
             string siteLocationCode,
             string newRecordActivityCode,
@@ -85,7 +81,6 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ser
                 newRecordActivityCode);
 
             var amount = Convert.ToDecimal(amountMoney?.Amount ?? 0).DivideBy100();
-            var tax = Convert.ToDecimal(taxMoney?.Amount ?? 0).DivideBy100();
 
             serviceChargeRow.TerminalCode = terminalCode;
             serviceChargeRow.TerminalDesc = terminalDesc;
@@ -97,18 +92,9 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Ser
             serviceChargeRow.MajorGroupDesc = "Hospitality";
             serviceChargeRow.FamilyGroupDesc = "Hospitality";
             serviceChargeRow.SubGroupDesc = "Hospitality";
-            serviceChargeRow.Qty = "1";
-            serviceChargeRow.ListPrice = amount;
-            serviceChargeRow.Tax = tax;
             serviceChargeRow.Currency = amountMoney?.Currency?.ToString() ?? "";
-            serviceChargeRow.PricePaid = amount;
-            serviceChargeRow.Deduction = 0.00M;
-            serviceChargeRow.ListPriceConv = amount;
-            serviceChargeRow.TaxConv = tax;
-            serviceChargeRow.PricePaidConv = amount;
-            serviceChargeRow.DeductionConv = 0.00M;
-            serviceChargeRow.CostPriceTheo = 0.00M;
-            serviceChargeRow.CostPriceTheoConv = 0.00M;
+            serviceChargeRow.TenderAmount = amount;
+            serviceChargeRow.TenderAmountConv = amount;
             serviceChargeRow.TransactionStartEnd = TransactionStartEndCodes.None;
             serviceChargeRow.IsDeleted = "FALSE";
 

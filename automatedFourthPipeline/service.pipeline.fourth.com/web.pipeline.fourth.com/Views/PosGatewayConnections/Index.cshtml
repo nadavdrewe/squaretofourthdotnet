@@ -1,0 +1,51 @@
+@model web.pipeline.fourth.com.Controllers.PosConnectionPage
+@{ ViewData["Title"] = "Fourth POS Gateway"; }
+<h1>Fourth POS Gateway · @Model.StoreName</h1>
+<p>Test connections never run on the nightly schedule. Staging or replacing a connection leaves it disabled.</p>
+@foreach (var row in Model.Connections)
+{
+    <h2>@row.Environment</h2>
+    <p>Site @row.SiteCode · @(row.Enabled ? row.ApprovalCurrent ? "Enabled" : "Held — mapping needs approval" : "Disabled") · Staged @row.StagedAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</p>
+    @if (Model.CanManage)
+    {
+        <dl><dt>Token URL</dt><dd>@row.TokenUrl</dd><dt>File URL</dt><dd>@row.FilesUrl</dd><dt>Username</dt><dd>@row.Username</dd></dl>
+        @if (row.Environment == "Production")
+        {
+            <form asp-action="SetProductionState" method="post">
+                <input type="hidden" name="storeIntegrationId" value="@Model.StoreIntegrationId" />
+                @if (row.Enabled)
+                {
+                    <p>Approval: @row.ApprovalReference</p>
+                    <button class="btn btn-secondary" type="submit" name="enabled" value="false">Disable production delivery</button>
+                }
+                else if (Model.Mapping != null)
+                {
+                    <p>Square location @Model.Mapping.Destination.SquareLocationId · revenue centre @Model.Mapping.Destination.RevenueCentreCode</p>
+                    <input type="hidden" name="expectedStagedTicks" value="@row.StagedAtUtc.Ticks" />
+                    <input type="hidden" name="expectedMappingSha256" value="@Model.Mapping.Sha256" />
+                    <label for="approvalReference">Fourth test and pilot approval reference</label>
+                    <input id="approvalReference" name="approvalReference" class="form-control" required maxlength="255" />
+                    <button class="btn btn-secondary" type="submit" name="enabled" value="true">Enable approved production connection</button>
+                }
+                else
+                {
+                    <p>Confirm a single Square location and Fourth sales mapping before enabling.</p>
+                }
+            </form>
+        }
+    }
+}
+@if (Model.CanManage)
+{
+    <h2>Stage or replace a connection</h2>
+    <form asp-action="Stage" method="post">
+        <input type="hidden" name="storeIntegrationId" value="@Model.StoreIntegrationId" />
+        <label for="environment">Environment</label>
+        <select id="environment" name="environment" class="form-select"><option>Test</option><option>Production</option></select>
+        <label for="tokenUrl">Token URL</label><input id="tokenUrl" name="tokenUrl" type="url" class="form-control" maxlength="512" required />
+        <label for="filesUrl">File URL</label><input id="filesUrl" name="filesUrl" type="url" class="form-control" maxlength="512" required />
+        <label for="username">Username</label><input id="username" name="username" class="form-control" autocomplete="off" maxlength="255" required />
+        <label for="password">Password</label><input id="password" name="password" type="password" class="form-control" autocomplete="new-password" required />
+        <button type="submit" class="btn btn-primary">Stage disabled connection</button>
+    </form>
+}

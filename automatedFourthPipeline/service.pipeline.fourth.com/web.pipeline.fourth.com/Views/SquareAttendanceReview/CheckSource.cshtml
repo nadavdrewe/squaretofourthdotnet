@@ -1,0 +1,20 @@
+@using domain.pipeline.fourth.com.Services.Square.SquareToFourthTimesheetsApi
+@model web.pipeline.fourth.com.Controllers.AttendanceSourceCheck
+@{
+    ViewData["Title"] = "Attendance source check";
+    var message = Model.Status switch
+    {
+        FourthAttendanceSourceStatus.ReadyForRouteValidation => "The stored revision passed source checks. A Fourth route still needs to validate it.",
+        FourthAttendanceSourceStatus.SquareBindingChanged => "The current Square connection does not match the checkpoint. Reconcile the connection before continuing.",
+        FourthAttendanceSourceStatus.StaleRevision => "A newer revision is available. Go back and check the current revision.",
+        FourthAttendanceSourceStatus.SourceHeld => "The stored source is not ready. Review the timecard in Square or the blocked reason on this checkpoint.",
+        FourthAttendanceSourceStatus.PendingSquareChange => "A Square update or deletion is pending. Check again after reconciliation.",
+        FourthAttendanceSourceStatus.WorkforceMappingRequired => "Confirm an active Fourth attendance location mapping for this store.",
+        FourthAttendanceSourceStatus.EmployeeMappingChanged => "Confirm the employee mapping and rerun source intake before checking again.",
+        _ => "The source is not available for this check."
+    };
+}
+<div class="page-header"><h1>Attendance source check</h1></div>
+<p>Stored revision @Model.RevisionId. @message</p>
+<p>No data was sent to Square or Fourth. This is not approval for an upload or pay run.</p>
+<a asp-action="Details" asp-route-id="@Model.CheckpointId">Back to attendance review</a>

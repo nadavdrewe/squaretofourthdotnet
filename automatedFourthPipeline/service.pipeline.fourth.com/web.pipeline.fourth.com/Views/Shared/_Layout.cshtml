@@ -70,6 +70,8 @@
                         <div class="collapse" id="square-config">
                             <ul class="nav flex-column sub-menu">
                                 <li class="nav-item"><a class="nav-link" asp-controller="SquareOAuthApplications" asp-action="Index">OAuth applications</a></li>
+                                <li class="nav-item"><a class="nav-link" asp-controller="SquareMerchantStatus" asp-action="Index">Merchant status</a></li>
+                                <li class="nav-item"><a class="nav-link" asp-controller="SquareDailySales" asp-action="Index">Daily sales reconciliation</a></li>
                                 <li class="nav-item"><a class="nav-link" asp-controller="SquareStoreConfigs" asp-action="Index">Location mappings</a></li>
                                 <li class="nav-item"><a class="nav-link" asp-controller="SquareEmployeeMappings" asp-action="Index">Team member mappings</a></li>
                             </ul>
@@ -89,6 +91,15 @@
                     <li class="nav-item sf-nav-label"><span>Operations</span></li>
                     <li class="nav-item">
                         <a class="nav-link" asp-controller="PipelineRunRecords" asp-action="Index"><i class="mdi mdi-history menu-icon"></i><span class="menu-title">Pipeline Runs</span></a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="PosSalesSubmissions" asp-action="Index"><i class="mdi mdi-file-delimited menu-icon"></i><span class="menu-title">POS Sales Submissions</span></a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="SquareRefundReview" asp-action="Index"><i class="mdi mdi-cash-refund menu-icon"></i><span class="menu-title">Square Refund Review</span></a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" asp-controller="SquareAttendanceReview" asp-action="Index"><i class="mdi mdi-clock-outline menu-icon"></i><span class="menu-title">Attendance Review</span></a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link" asp-controller="PipelineEventLogs" asp-action="Index"><i class="mdi mdi-text-box-search-outline menu-icon"></i><span class="menu-title">Event Logs</span></a>

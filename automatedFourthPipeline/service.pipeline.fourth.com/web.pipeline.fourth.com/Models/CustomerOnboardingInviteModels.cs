@@ -9,7 +9,7 @@ namespace web.pipeline.fourth.com.Models
         [Display(Name = "Invite label (optional)")]
         public string CustomerName { get; set; }
         [MinLength(12), MaxLength(200)]
-        [Display(Name = "Customer phrase (optional)")]
+        [Display(Name = "Setup code (optional)")]
         public string Phrase { get; set; }
         [EmailAddress, MaxLength(320)]
         [Display(Name = "Restricted email (optional)")]
@@ -23,6 +23,7 @@ namespace web.pipeline.fourth.com.Models
 
     public class CustomerOnboardingInviteCreatedViewModel
     {
+        public string InviteLinkId { get; set; }
         public string CustomerName { get; set; }
         public string Email { get; set; }
         public string Phrase { get; set; }

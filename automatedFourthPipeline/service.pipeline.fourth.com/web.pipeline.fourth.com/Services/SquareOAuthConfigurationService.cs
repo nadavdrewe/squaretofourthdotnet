@@ -32,6 +32,10 @@ namespace web.pipeline.fourth.com.Services
             return settings;
         }
 
+        public SquareInventoryReadPilotOptions GetInventoryReadPilot(int brandId) =>
+            _options.InventoryReadPilot is { BrandId: > 0 } pilot && pilot.BrandId == brandId &&
+            !string.IsNullOrWhiteSpace(pilot.MerchantId) && !string.IsNullOrWhiteSpace(pilot.LocationId) ? pilot : null;
+
         public bool TryValidate(string environment, out SquareOAuthEnvironmentOptions settings, out string error)
         {
             settings = GetSettings(environment);
@@ -57,7 +61,7 @@ namespace web.pipeline.fourth.com.Services
             var metadata = SquareOAuthTokenMetadata.FromStoredValue(credential?.SupplimentalData2);
             if (metadata?.SquareOAuthApplicationId is int applicationId)
             {
-                return await GetApplicationAsync(applicationId, requireActive: false);
+                return await _context.SquareOAuthApplications.AsNoTracking().FirstOrDefaultAsync(x => x.Id == applicationId);
             }
 
             if (string.IsNullOrWhiteSpace(credential?.ClientId))
@@ -67,32 +71,41 @@ namespace web.pipeline.fourth.com.Services
 
             var environment = metadata?.GetEnvironment(credential.BaseEndpoint)
                 ?? SquareOAuthEnvironment.GetEnvironmentFromBaseUrl(credential.BaseEndpoint);
-            return await _context.SquareOAuthApplications.FirstOrDefaultAsync(x =>
-                x.Active && x.ApplicationId == credential.ClientId && x.Environment == environment);
+            return await _context.SquareOAuthApplications.AsNoTracking().FirstOrDefaultAsync(x =>
+                x.ApplicationId == credential.ClientId && x.Environment == environment);
         }
 
         public bool TryValidate(
             SquareOAuthApplication application,
             out SquareOAuthEnvironmentOptions settings,
-            out string error)
+            out string error,
+            bool requireActive = true)
         {
-            if (application == null)
+            if (application == null || (requireActive && !application.Active))
             {
                 settings = null;
                 error = "The selected Square OAuth application was not found or is inactive.";
                 return false;
             }
 
+            string secret;
+            try { secret = SquareOAuthSecretStorage.FromEnvironment().ReadAppSecret(application); }
+            catch (InvalidOperationException)
+            {
+                settings = null;
+                error = "The Square application secret could not be opened. Check the Square key configuration.";
+                return false;
+            }
             settings = new SquareOAuthEnvironmentOptions
             {
                 ClientId = application.ApplicationId,
-                ClientSecret = application.ClientSecret,
+                ClientSecret = secret,
                 RedirectUri = application.RedirectUri
             };
 
             if (string.IsNullOrWhiteSpace(application.Name) ||
                 string.IsNullOrWhiteSpace(application.ApplicationId) ||
-                string.IsNullOrWhiteSpace(application.ClientSecret) ||
+                string.IsNullOrWhiteSpace(secret) ||
                 string.IsNullOrWhiteSpace(application.RedirectUri))
             {
                 error = "The selected Square OAuth application is incomplete.";
@@ -104,11 +117,9 @@ namespace web.pipeline.fourth.com.Services
 
         private static bool TryValidateRedirectUri(SquareOAuthEnvironmentOptions settings, out string error)
         {
-            if (!Uri.TryCreate(settings.RedirectUri, UriKind.Absolute, out var redirectUri) ||
-                redirectUri.Scheme != Uri.UriSchemeHttps ||
-                !string.Equals(redirectUri.AbsolutePath.TrimEnd('/'), "/oauthredirect/accept", StringComparison.OrdinalIgnoreCase))
+            if (!SquareOAuthAppPreflight.IsSafeCallback(settings.RedirectUri))
             {
-                error = "Square OAuth redirect URI must be an HTTPS URL ending in /oauthredirect/accept.";
+                error = "Square OAuth redirect URI must be an HTTPS /oauthredirect/accept URL without credentials, a query, or a fragment.";
                 return false;
             }
 

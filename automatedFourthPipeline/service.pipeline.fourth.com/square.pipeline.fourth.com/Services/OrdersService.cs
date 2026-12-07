@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Linq;
+using System.Net.Http;
 using System.Threading.Tasks;
 using square.pipeline.fourth.com.Extensions;
 using Square;
@@ -13,7 +14,7 @@ namespace square.pipeline.fourth.com.Services
     /// </summary>
     public class OrdersService : BaseService
     {
-        public OrdersService(string apiToken, string baseUrl = null) : base(apiToken, baseUrl)
+        public OrdersService(string apiToken, string baseUrl = null, HttpClient httpClient = null) : base(apiToken, baseUrl, httpClient)
         {
         }
 
@@ -56,45 +57,29 @@ namespace square.pipeline.fourth.com.Services
                     }
                 };
 
-                var searchParamsQuery = new SearchOrdersRequest
-                {
-                    LocationIds = new List<string> { locationId },
-                    Query = query,
-                    Limit = 100
-                };
-
                 List<Order> ordersToReturn = new List<Order>();
 
-                //get orders
-                var orderResponseForLocation = await _client.Orders.SearchAsync(searchParamsQuery);
-                if (orderResponseForLocation.Orders != null)
+                var seenCursors = new HashSet<string>(StringComparer.Ordinal);
+                string cursor = null;
+                do
                 {
-                    var ordersReturnedFromAPI = orderResponseForLocation.Orders;
-                    ordersToReturn.AddRange(ordersReturnedFromAPI);
-                    //now paginate if there's a cursor
-                    if (!String.IsNullOrWhiteSpace(orderResponseForLocation.Cursor))
+                    var page = await _client.Orders.SearchAsync(new SearchOrdersRequest
                     {
-                        var currentCursor = orderResponseForLocation.Cursor;
-                        while (!String.IsNullOrWhiteSpace(currentCursor))
-                        {
-                            var subsequentResult = await _client.Orders.SearchAsync(
-                                new SearchOrdersRequest
-                                {
-                                    LocationIds = new List<string> { locationId },
-                                    Query = query,
-                                    Cursor = currentCursor,
-                                    Limit = 100
-                                });
-                            ordersToReturn.AddRange(subsequentResult.Orders);
-                            currentCursor = subsequentResult.Cursor;
-                        }
-                    }
+                        LocationIds = new List<string> { locationId },
+                        Query = query,
+                        Cursor = cursor,
+                        Limit = 100
+                    });
+                    if (page == null || page.Errors?.Any() == true)
+                        throw new InvalidOperationException("Square returned an unsuccessful order search page.");
+                    if (page.Orders != null)
+                        ordersToReturn.AddRange(page.Orders);
+                    if (!string.IsNullOrWhiteSpace(page.Cursor) && !seenCursors.Add(page.Cursor))
+                        throw new InvalidOperationException("Square repeated an order search cursor.");
+                    cursor = page.Cursor;
+                } while (!string.IsNullOrWhiteSpace(cursor));
 
-                    return ordersToReturn;
-                }
-
-                return null;
-
+                return ordersToReturn;
             }
             catch (Exception ex)
             {

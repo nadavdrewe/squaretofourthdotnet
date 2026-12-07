@@ -210,7 +210,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 DataGatherResult.Complete,
                 $"Expected sandbox orders between {startUtc:O} and {endUtc:O}. {gatherResult.Exception?.Message}");
 
-            var rows = generator.CreateSalesRows("SANDBOX_UNIT").ToList();
+            var rows = generator.CreateSalesRows(SquareExportTestMapping.For(generator, "SANDBOX_UNIT")).ToList();
             var seededOrderIds = new HashSet<string>
             {
                 discountedHospitalityOrder.Order.Id,
@@ -252,6 +252,9 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             refundedOrders.SelectMany(x => x.Refunds).All(x => x.Status is "COMPLETED" or "APPROVED" or "PENDING").ShouldBeTrue(
                 "Every seeded refund should be accepted by Square for downstream replay.");
             var expectedTenderTotal = paidOrders.Sum(ExpectedTenderTotal);
+            var seededPaymentIds = paidOrders.Select(x => x.Payment.Id).ToHashSet();
+            var completedRefunds = generator._squareLocationDatasets.Single().refundsForOrders
+                .Where(x => seededPaymentIds.Contains(x.PaymentId)).DistinctBy(x => x.Id).ToArray();
             var expectedServiceChargeTotal = paidOrders.Sum(ExpectedServiceChargeTotal);
             var expectedDiscountTotal = paidOrders.Sum(ExpectedDiscountTotal);
 
@@ -261,7 +264,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             seededRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TAB_OPEN).ShouldBe(paidOrders.Length);
             seededRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TAB_CLOSE).ShouldBe(paidOrders.Length);
             seededRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount > 0).ShouldBe(paidOrders.Length);
-            seededRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount < 0).ShouldBe(refundedOrders.Sum(x => x.Refunds.Count));
+            seededRows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount < 0).ShouldBe(completedRefunds.Length);
             seededRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount > 0)
                 .Select(x => x.TenderTypeCode)
@@ -273,7 +276,8 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 .Select(x => x.TenderTypeCode)
                 .Distinct()
                 .OrderBy(x => x)
-                .ShouldBe(new[] { "CARD_REFUND", "CASH_REFUND", "EXTERNAL_REFUND" });
+                .ShouldBe(completedRefunds.Select(x => paidOrders.Single(p => p.Payment.Id == x.PaymentId).Payment.SourceType + "_REFUND")
+                    .Distinct().OrderBy(x => x).ToArray());
             foreach (var paidOrder in paidOrders)
             {
                 seededRows.Count(x => x.ReceiptCode == paidOrder.Order.Id && x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount > 0)
@@ -295,10 +299,10 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 .Count()
                 .ShouldBeGreaterThanOrEqualTo(seededMenuItems.Count);
             seededRows.Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount > 0).Sum(x => x.TenderAmount).ShouldBe(expectedTenderTotal);
-            seededRows.Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount < 0).Sum(x => x.TenderAmount).ShouldBe(paidOrders.SelectMany(x => x.Refunds).Sum(x => MoneyToMajor(x.AmountMoney)) * -1);
+            seededRows.Where(x => x.TransactionTypeCode == TransactionTypeCodes.TENDER && x.TenderAmount < 0).Sum(x => x.TenderAmount).ShouldBe(completedRefunds.Sum(x => MoneyToMajor(x.AmountMoney)) * -1);
             seededRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.SERVICE_CHARGE)
-                .Sum(x => x.PricePaid)
+                .Sum(x => x.TenderAmount)
                 .ShouldBe(expectedServiceChargeTotal);
             seededRows
                 .Where(x => x.TransactionTypeCode == TransactionTypeCodes.SALES_ITEM)

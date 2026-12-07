@@ -1,0 +1,77 @@
+@model web.pipeline.fourth.com.Controllers.AttendanceReviewDetails
+@{ ViewData["Title"] = "Square attendance review"; }
+<div class="page-header"><h1>@Model.Checkpoint.Store attendance</h1><a asp-action="Index" asp-route-brandId="@Model.Checkpoint.BrandId">Back to store checkpoints</a></div>
+<p>@Model.Checkpoint.Brand · Square location @Model.Checkpoint.LocationId · @Model.Checkpoint.Timezone</p>
+<p>Read through @Model.Checkpoint.CompletedThroughUtc.ToString("yyyy-MM-dd HH:mm") UTC. These are the last stored observations; a pending reread may change them. “Ready” does not mean Fourth accepted the record or approved payroll.</p>
+<dl class="row">
+@foreach (var count in Model.Counts.OrderBy(x => x.Readiness))
+{
+    <dt class="col-sm-3">@count.Readiness</dt><dd class="col-sm-9">@count.Count</dd>
+}
+</dl>
+
+@if (Model.Recent.Count > 0)
+{
+    <h2>Check a stored revision</h2>
+    <p>The last 10 current revisions. A check uses the current Square connection and mappings, and does not send anything to Fourth.</p>
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Revision ID</th><th>Stored status</th><th>Observed (UTC)</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.Recent)
+            {
+                <tr>
+                    <td>@row.Id</td><td>@row.Readiness</td><td>@row.ObservedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                    <td><a asp-action="CheckSource" asp-route-id="@Model.Checkpoint.Id" asp-route-revisionId="@row.Id">Check source</a></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+<h2>Blocked timecards</h2>
+@if (Model.Blocked.Count == 0)
+{
+    <p>No current timecards are blocked at this checkpoint.</p>
+}
+else
+{
+    <p>Showing the 50 most recently blocked timecards. Fix source data in Square or confirm the Fourth employee mapping before the next scan.</p>
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Square timecard</th><th>Observed (UTC)</th><th>Reason</th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.Blocked)
+            {
+                <tr><td>@row.TimecardId</td><td>@row.ObservedAtUtc.ToString("yyyy-MM-dd HH:mm")</td><td>@row.Reason</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+
+<h2>Pending Square rereads</h2>
+@if (!Model.CanScopeQueue)
+{
+    <p>The current Square connection cannot be matched to this checkpoint. The queue is not shown.</p>
+}
+else if (Model.PendingCount == 0)
+{
+    <p>No pending rereads for the current seller, application and location.</p>
+}
+else
+{
+    <p>@Model.PendingCount pending. Showing the oldest 50.</p>
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Square timecard</th><th>Event time (UTC)</th><th>Square version</th><th>Deferred attempts</th><th>Eligible again (UTC)</th></tr></thead>
+            <tbody>
+            @foreach (var row in Model.Pending)
+            {
+                <tr><td>@row.TimecardId</td><td>@row.ReceivedAtUtc.ToString("yyyy-MM-dd HH:mm")</td><td>@(row.SourceVersion?.ToString() ?? "—")</td><td>@row.FailedAttempts</td><td>@(row.NextAttemptAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "Next scan")</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

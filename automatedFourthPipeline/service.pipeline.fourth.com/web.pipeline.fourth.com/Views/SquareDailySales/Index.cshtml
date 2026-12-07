@@ -1,0 +1,53 @@
+@model web.pipeline.fourth.com.Controllers.SquareDailySalesPage
+@{
+    ViewData["Title"] = "Daily sales reconciliation";
+    var choices = (Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewData["Stores"];
+}
+<div class="page-header"><div><h1 class="page-title">Daily sales reconciliation</h1>
+    <p class="text-muted mb-0">Compare Square source totals, the actual Fourth CSV and independently checked Square report totals. Nothing is uploaded.</p>
+</div></div>
+@if (Model.Stores == 0)
+{
+    <div class="alert alert-info">No active stores have both a Square location and a confirmed Fourth sales mapping. Set up the store in <a asp-controller="ClientSetup" asp-action="Index">Client Setup</a> first.</div>
+}
+<div class="card mb-4"><div class="card-body">
+    <h2 class="h5">Run Square and CSV checks</h2>
+    <form asp-action="Preview" method="post" asp-antiforgery="true" enctype="multipart/form-data">
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <div class="form-row">
+            <div class="form-group col-md-5">
+                <label asp-for="Input.StoreIntegrationId">Mapped location</label>
+                <select asp-for="Input.StoreIntegrationId" asp-items="choices" class="form-control" required><option value="">Select a location</option></select>
+            </div>
+            <div class="form-group col-md-3">
+                <label asp-for="Input.TradingDay">Trading date</label>
+                <input asp-for="Input.TradingDay" asp-format="{0:yyyy-MM-dd}" type="date" class="form-control" required />
+            </div>
+            <div class="form-group col-md-3">
+                <label asp-for="Input.Environment">Square environment</label>
+                <select asp-for="Input.Environment" class="form-control"><option>Production</option><option>Sandbox</option></select>
+            </div>
+        </div>
+        <p class="text-muted">Uses the configured trading-day cutover. For a closed day, add the Square Dashboard Transactions export to run all checks together. Open days are provisional.</p>
+        <div class="form-group"><label for="transactions">Square Transactions export (optional)</label>
+            <input class="form-control" type="file" id="transactions" name="transactions" accept=".csv,.tsv" /></div>
+        <div class="form-check mb-3"><input type="checkbox" id="confirmScope" name="confirmScope" value="true" class="form-check-input" />
+            <label for="confirmScope" class="form-check-label">If attached: the export covers the entire trading window and only the selected location.</label></div>
+        <button class="btn btn-primary" type="submit" disabled="@(Model.Stores == 0)">Run reconciliation checks</button>
+    </form>
+</div></div>
+<h2 class="h5">Recent runs</h2>
+@if (Model.Recent.Count == 0) { <p>No reconciliation previews have been saved yet.</p> }
+else
+{
+    <div class="table-responsive"><table class="table">
+        <thead><tr><th>Client / store</th><th>Trading date</th><th>CSV rows</th><th>Preview state</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var run in Model.Recent)
+        {
+            <tr><th scope="row">@run.Brand / @run.Store</th><td>@run.Day.ToString("dd MMM yyyy")</td><td>@run.Rows</td>
+            <td>@(run.Status == "Preview" ? "Preview — not sent" : "Held preview")</td><td><a asp-action="Details" asp-route-id="@run.Id">View evidence</a></td></tr>
+        }
+        </tbody>
+    </table></div>
+}

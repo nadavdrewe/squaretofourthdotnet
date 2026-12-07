@@ -1,168 +1,156 @@
-﻿using System;
-using System.Collections.Generic;
+using System;
 using System.Linq;
+using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
+using data.pipeline.fourth.com.Models;
+using data.pipeline.fourth.com.Models.Configs.Store;
+using domain.pipeline.fourth.com.Models;
+using domain.pipeline.fourth.com.Services.Square.Oauth;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
-using data.pipeline.fourth.com.Models.Configs.Store;
-using domain.pipeline.fourth.com.Models;
-using Microsoft.AspNetCore.Authorization;
+using shared.pipeline.fourth.com;
+using Square;
+using web.pipeline.fourth.com.Services;
 
 namespace web.pipeline.fourth.com.Controllers.Configs
 {
     [Authorize]
-    public class SquareStoreConfigsController : Controller
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public class SquareStoreConfigsController(FourthPipelineContext db, ClientAccessService access,
+        ISquareStoreLocationVerifier verifier) : Controller
     {
-        private readonly FourthPipelineContext _context;
+        public async Task<IActionResult> Index() =>
+            View(await Mappings().AsNoTracking().Include(x => x.StoreIntegration.Store.Brand)
+                .OrderBy(x => x.StoreIntegration.Store.Brand.Name).ThenBy(x => x.StoreIntegration.Store.Name).ToListAsync());
 
-        public SquareStoreConfigsController(FourthPipelineContext context)
+        public Task<IActionResult> Details(int? id) => ReadAsync(id, "Details");
+        public Task<IActionResult> Edit(int? id) => ReadAsync(id, "Edit");
+        public Task<IActionResult> Delete(int? id) => ReadAsync(id, "Delete");
+
+        public async Task<IActionResult> Create()
         {
-            _context = context;
-        }
-
-        // GET: SquareStoreConfigs
-        public async Task<IActionResult> Index()
-        {
-            var fourthPipelineContext = _context.SquareStoreConfigs
-                .Include(x => x.StoreIntegration.Store.Brand)
-                .Include(s => s.StoreIntegration);
-            return View(await fourthPipelineContext.ToListAsync());
-        }
-
-        // GET: SquareStoreConfigs/Details/5
-        public async Task<IActionResult> Details(int? id)
-        {
-            if (id == null)
-            {
-                return NotFound();
-            }
-
-            var squareStoreConfig = await _context.SquareStoreConfigs
-                .Include(s => s.StoreIntegration)
-                .FirstOrDefaultAsync(m => m.Id == id);
-            if (squareStoreConfig == null)
-            {
-                return NotFound();
-            }
-
-            return View(squareStoreConfig);
-        }
-
-        // GET: SquareStoreConfigs/Create
-        public IActionResult Create()
-        {
-            ViewData["StoreIntegrationId"] = new SelectList(_context.StoreIntegrations, "Id", "Id");
+            await PopulateStoresAsync(null);
             return View();
         }
 
-        // POST: SquareStoreConfigs/Create
-        // To protect from overposting attacks, please enable the specific properties you want to bind to, for 
-        // more details see http://go.microsoft.com/fwlink/?LinkId=317598.
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("Id,LocationId,StoreIntegrationId,Active,WhenCreatedUTC,WhenUpdatedUTC")] SquareStoreConfig squareStoreConfig)
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> Create([Bind("StoreIntegrationId,LocationId,Active")] SquareStoreConfig mapping,
+            CancellationToken ct = default)
         {
-            if (ModelState.IsValid)
-            {
-                _context.Add(squareStoreConfig);
-                await _context.SaveChangesAsync();
-                return RedirectToAction(nameof(Index));
-            }
-            ViewData["StoreIntegrationId"] = new SelectList(_context.StoreIntegrations, "Id", "Id", squareStoreConfig.StoreIntegrationId);
-            return View(squareStoreConfig);
+            var store = await Stores().Include(x => x.Store.Brand).SingleOrDefaultAsync(x => x.Id == mapping.StoreIntegrationId, ct);
+            if (store == null) return NotFound();
+            if (await SaveAsync(store, mapping, existing: null, ct)) return RedirectToAction(nameof(Index));
+            await PopulateStoresAsync(mapping.StoreIntegrationId);
+            return View(mapping);
         }
 
-        // GET: SquareStoreConfigs/Edit/5
-        public async Task<IActionResult> Edit(int? id)
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> Edit(int id, [Bind("Id,StoreIntegrationId,LocationId,Active")] SquareStoreConfig mapping,
+            CancellationToken ct = default)
         {
-            if (id == null)
-            {
-                return NotFound();
-            }
-
-            var squareStoreConfig = _context
-                .SquareStoreConfigs
-                .Include(x => x.StoreIntegration.Store.Brand)
-                .FirstOrDefault(x => x.Id == id);
-            if (squareStoreConfig == null)
-            {
-                return NotFound();
-            }
-            ViewData["StoreIntegrationId"] = new SelectList(_context.StoreIntegrations, "Id", "Id", squareStoreConfig.StoreIntegrationId);
-            return View(squareStoreConfig);
+            if (id != mapping.Id) return NotFound();
+            var existing = await Mappings().Include(x => x.StoreIntegration.Store.Brand).SingleOrDefaultAsync(x => x.Id == id, ct);
+            if (existing == null) return NotFound();
+            if (mapping.StoreIntegrationId != existing.StoreIntegrationId) return Forbid();
+            if (await SaveAsync(existing.StoreIntegration, mapping, existing, ct)) return RedirectToAction(nameof(Index));
+            mapping.StoreIntegration = existing.StoreIntegration;
+            return View(mapping);
         }
 
-        // POST: SquareStoreConfigs/Edit/5
-        // To protect from overposting attacks, please enable the specific properties you want to bind to, for 
-        // more details see http://go.microsoft.com/fwlink/?LinkId=317598.
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("Id,LocationId,StoreIntegrationId,Active,WhenCreatedUTC,WhenUpdatedUTC")] SquareStoreConfig squareStoreConfig)
-        {
-            if (id != squareStoreConfig.Id)
-            {
-                return NotFound();
-            }
-
-            if (ModelState.IsValid)
-            {
-                try
-                {
-                    _context.Update(squareStoreConfig);
-                    await _context.SaveChangesAsync();
-                }
-                catch (DbUpdateConcurrencyException)
-                {
-                    if (!SquareStoreConfigExists(squareStoreConfig.Id))
-                    {
-                        return NotFound();
-                    }
-                    else
-                    {
-                        throw;
-                    }
-                }
-                return RedirectToAction(nameof(Index));
-            }
-            ViewData["StoreIntegrationId"] = new SelectList(_context.StoreIntegrations, "Id", "Id", squareStoreConfig.StoreIntegrationId);
-            return View(squareStoreConfig);
-        }
-
-        // GET: SquareStoreConfigs/Delete/5
-        public async Task<IActionResult> Delete(int? id)
-        {
-            if (id == null)
-            {
-                return NotFound();
-            }
-
-            var squareStoreConfig = await _context.SquareStoreConfigs
-                .Include(s => s.StoreIntegration)
-                .FirstOrDefaultAsync(m => m.Id == id);
-            if (squareStoreConfig == null)
-            {
-                return NotFound();
-            }
-
-            return View(squareStoreConfig);
-        }
-
-        // POST: SquareStoreConfigs/Delete/5
-        [HttpPost, ActionName("Delete")]
-        [ValidateAntiForgeryToken]
+        [HttpPost, ActionName("Delete"), ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            var squareStoreConfig = await _context.SquareStoreConfigs.FindAsync(id);
-            if (squareStoreConfig == null) return NotFound();
-            _context.SquareStoreConfigs.Remove(squareStoreConfig);
-            await _context.SaveChangesAsync();
+            var mapping = await Mappings().SingleOrDefaultAsync(x => x.Id == id);
+            if (mapping == null) return NotFound();
+            db.SquareStoreConfigs.Remove(mapping);
+            await db.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
 
-        private bool SquareStoreConfigExists(int id)
+        private async Task<IActionResult> ReadAsync(int? id, string view)
         {
-            return _context.SquareStoreConfigs.Any(e => e.Id == id);
+            if (id == null) return NotFound();
+            var mapping = await Mappings().AsNoTracking().Include(x => x.StoreIntegration.Store.Brand)
+                .SingleOrDefaultAsync(x => x.Id == id);
+            return mapping == null ? NotFound() : View(view, mapping);
+        }
+
+        private IQueryable<StoreIntegration> Stores()
+        {
+            var allowed = access.ManageableConnectionBrands(User);
+            return db.StoreIntegrations.Where(x => x.IntegrationType == IntegrationTypes.SquareToFourthPosSales &&
+                allowed.Any(b => b.Id == x.Store.BrandId));
+        }
+
+        private IQueryable<SquareStoreConfig> Mappings()
+        {
+            var stores = Stores();
+            return db.SquareStoreConfigs.Where(x => stores.Any(s => s.Id == x.StoreIntegrationId));
+        }
+
+        private async Task PopulateStoresAsync(int? selected)
+        {
+            var stores = await Stores().AsNoTracking().OrderBy(x => x.Store.Brand.Name).ThenBy(x => x.Store.Name)
+                .Select(x => new { x.Id, Label = x.Store.Brand.Name + " / " + x.Store.Name }).ToArrayAsync();
+            ViewData["StoreIntegrationId"] = new SelectList(stores, "Id", "Label", selected);
+        }
+
+        private async Task<bool> SaveAsync(StoreIntegration store, SquareStoreConfig form, SquareStoreConfig existing,
+            CancellationToken ct)
+        {
+            var brandId = store.Store.BrandId;
+            var id = form.LocationId?.Trim();
+            if (string.IsNullOrWhiteSpace(id) || id.Length > 128)
+                ModelState.AddModelError(nameof(form.LocationId), "Enter a valid Square location ID.");
+            if (!ModelState.IsValid) return false;
+
+            var credentialId = 0;
+            if (form.Active)
+            {
+                try { credentialId = await verifier.VerifyAsync(brandId, id, ct); }
+                catch (SquareWorkerProbeRejectedException ex)
+                {
+                    ModelState.AddModelError(nameof(form.LocationId), ex.Message);
+                    return false;
+                }
+                catch (Exception ex) when (ex is SquareException or InvalidOperationException or HttpRequestException or TaskCanceledException)
+                {
+                    ModelState.AddModelError(nameof(form.LocationId), "Could not verify this Square location. Check the connection and try again.");
+                    return false;
+                }
+            }
+
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await SquareStoreLocationVerifier.LockBrandForMappingAsync(db, transaction, brandId, ct);
+            if (form.Active)
+            {
+                if (!await Stores().AnyAsync(x => x.Id == store.Id && x.Active && x.Store.Active && x.Store.Brand.Active, ct) ||
+                    await SquareWorkerOAuthProbe.BrandCredentials(db, brandId).Select(x => (int?)x.Id).FirstOrDefaultAsync(ct) != credentialId)
+                {
+                    ModelState.AddModelError("", "The store or Square connection changed. Check the current connection before saving.");
+                    return false;
+                }
+
+                var existingId = existing?.Id ?? 0;
+                if (await db.SquareStoreConfigs.AnyAsync(x => x.Active && x.Id != existingId &&
+                    (x.StoreIntegrationId == store.Id || (x.StoreIntegration.Store.BrandId == brandId && x.LocationId == id)), ct))
+                {
+                    ModelState.AddModelError(nameof(form.LocationId), "Keep one active mapping per store and map each Square location once per client.");
+                    return false;
+                }
+            }
+
+            var mapping = existing ?? new SquareStoreConfig { StoreIntegrationId = store.Id, WhenCreatedUTC = DateTime.UtcNow };
+            mapping.LocationId = id;
+            mapping.Active = form.Active;
+            mapping.WhenUpdatedUTC = DateTime.UtcNow;
+            if (existing == null) db.SquareStoreConfigs.Add(mapping);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return true;
         }
     }
 }

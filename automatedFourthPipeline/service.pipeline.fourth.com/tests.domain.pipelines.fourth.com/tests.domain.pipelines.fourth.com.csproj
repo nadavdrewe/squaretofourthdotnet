@@ -9,6 +9,9 @@
     <PackageReference Include="CsvHelper" Version="33.0.1" />
     <PackageReference Include="MailKit" Version="4.17.0" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="MimeKit" Version="4.17.0" />
     <PackageReference Include="NUnit" Version="4.3.2" />
@@ -20,6 +23,8 @@
     <PackageReference Include="Serilog.Sinks.Email" Version="4.0.0" />
     <PackageReference Include="Shouldly" Version="4.2.1" />
     <PackageReference Include="Square" Version="43.0.0" />
+    <!-- Keep older transitive requirements from resolving to a vulnerable PKCS release. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,9 +33,38 @@
     <ProjectReference Include="..\com.fourth.pipeline.pos\com.fourth.pipeline.pos.csproj" />
     <ProjectReference Include="..\shared.pipeline.fouth.com\shared.pipeline.fouth.com.csproj" />
     <ProjectReference Include="..\square.pipeline.fourth.com\square.pipeline.fourth.com.csproj" />
+    <ProjectReference Include="..\squareservice.pipeline.fourth.com\squareservice.pipeline.fourth.com.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="..\qa\fourth\OAuthEvidence\SalesReadCapture.cs" Link="FourthSales\SalesReadCapture.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\OnboardingController.cs" Link="Onboarding\OnboardingController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\OauthLoginController.cs" Link="Onboarding\OauthLoginController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\OauthRedirectController.cs" Link="Onboarding\OauthRedirectController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareConnectController.cs" Link="Onboarding\SquareConnectController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareMerchantStatusController.cs" Link="Onboarding\SquareMerchantStatusController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Models\SquareMerchantStatusModel.cs" Link="Onboarding\SquareMerchantStatusModel.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Services\SquareMerchantStatusPolicy.cs" Link="Onboarding\SquareMerchantStatusPolicy.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareBackupRestoreController.cs" Link="Onboarding\SquareBackupRestoreController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Models\SquareOAuthOptions.cs" Link="Onboarding\SquareOAuthOptions.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Services\SquareOAuthConfigurationService.cs" Link="Onboarding\SquareOAuthConfigurationService.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\CustomerOnboardingInvitesController.cs" Link="Onboarding\CustomerOnboardingInvitesController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Models\CustomerOnboardingInviteModels.cs" Link="Onboarding\CustomerOnboardingInviteModels.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Models\PublicOnboardingOptions.cs" Link="Onboarding\PublicOnboardingOptions.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Services\OnboardingEmailSender.cs" Link="Onboarding\OnboardingEmailSender.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\Configs\FourthSalesApiStoreConfigsController.cs" Link="MappingAdmin\FourthSalesApiStoreConfigsController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\Configs\SquareEmployeeMappingsController.cs" Link="MappingAdmin\SquareEmployeeMappingsController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\Configs\SquareStoreConfigsController.cs" Link="MappingAdmin\SquareStoreConfigsController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Services\ClientAccessService.cs" Link="MappingAdmin\ClientAccessService.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\PosSalesSubmissionsController.cs" Link="FourthSales\PosSalesSubmissionsController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\PosGatewayConnectionsController.cs" Link="FourthSales\PosGatewayConnectionsController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareAttendanceWebhooksController.cs" Link="FourthSales\SquareAttendanceWebhooksController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\ClientSetupController.cs" Link="FourthSales\ClientSetupController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareOAuthWebhooksController.cs" Link="FourthSales\SquareOAuthWebhooksController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareAttendanceReviewController.cs" Link="FourthSales\SquareAttendanceReviewController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareRefundReviewController.cs" Link="FourthSales\SquareRefundReviewController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Models\ClientSetupDashboardViewModel.cs" Link="FourthSales\ClientSetupDashboardViewModel.cs" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <Folder Include="NewFolder\" />
     <Compile Include="..\web.pipeline.fourth.com\Models\SapDiscovery.cs" Link="SapDiscoverySchema.cs" />

@@ -1,0 +1,52 @@
+@model web.pipeline.fourth.com.Controllers.RefundReviewDetails
+@{ ViewData["Title"] = "Square refund review"; }
+<div class="page-header"><h1>@Model.Store.Store refunds</h1>
+    <a asp-action="Index" asp-route-brandId="@Model.Store.BrandId">Back to store checkpoints</a>
+</div>
+<p>@Model.Store.Brand · Update search through @Model.Store.CompletedThroughUtc.ToString("yyyy-MM-dd HH:mm") UTC</p>
+<p>Square status only. First seen completed is when our worker recorded completion, not the settlement time. No action here submits to Fourth.</p>
+<div class="mb-3 d-flex flex-wrap" style="gap: 8px;">
+@foreach (var filter in new[] { ("all", "All"), ("PENDING", "Pending"), ("COMPLETED", "Completed"), ("REJECTED", "Rejected"), ("FAILED", "Failed"), ("conflicts", "Conflicts") })
+{
+    var total = Model.Counts.Where(x => filter.Item1 == "all" ||
+        (filter.Item1 == "conflicts" ? x.Conflict : !x.Conflict && x.Status == filter.Item1)).Sum(x => x.Count);
+    <a class="btn btn-sm @(Model.Filter == filter.Item1 ? "btn-dark" : "btn-outline-secondary")"
+       asp-action="Details" asp-route-id="@Model.Store.StoreIntegrationId" asp-route-filter="@filter.Item1">@filter.Item2 (@total)</a>
+}
+</div>
+@if (Model.Observations.Count == 0)
+{
+    <p>No refund observations match this view.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table">
+            <thead><tr><th>Square refund and source links</th><th>Status</th><th>Amount</th>
+                <th>Square update (UTC)</th><th>Last check attempt (UTC)</th><th>First seen completed (UTC)</th></tr></thead>
+            <tbody>
+            @foreach (var observation in Model.Observations)
+            {
+                <tr>
+                    <td>@observation.RefundId<br /><small>Payment: @(observation.PaymentId ?? "Not linked")<br />Order: @(observation.OrderId ?? "Not linked")</small></td>
+                    <td>@(observation.Conflict ? $"Needs review (last stored: {observation.Status})" : observation.Status)</td>
+                    <td>@observation.DisplayAmount</td>
+                    <td>@observation.UpdatedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                    <td>@observation.CheckedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                    <td>@(observation.CompletionFirstSeenAtUtc?.ToString("yyyy-MM-dd HH:mm") ?? "—")</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}
+<div class="d-flex flex-wrap" style="gap: 12px;">
+    @if (Model.Page > 1)
+    {
+        <a asp-action="Details" asp-route-id="@Model.Store.StoreIntegrationId" asp-route-filter="@Model.Filter" asp-route-pageNumber="@(Model.Page - 1)">Previous page</a>
+    }
+    @if (Model.HasNextPage)
+    {
+        <a asp-action="Details" asp-route-id="@Model.Store.StoreIntegrationId" asp-route-filter="@Model.Filter" asp-route-pageNumber="@(Model.Page + 1)">Next page</a>
+    }
+</div>

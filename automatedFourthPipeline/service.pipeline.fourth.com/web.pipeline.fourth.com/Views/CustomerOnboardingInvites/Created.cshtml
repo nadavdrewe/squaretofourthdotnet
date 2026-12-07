@@ -1,6 +1,16 @@
 @model web.pipeline.fourth.com.Models.CustomerOnboardingInviteCreatedViewModel
-@{ ViewData["Title"] = "Customer key generated"; }
-<h1>Customer phrase generated</h1><p>Give this phrase privately to <strong>@(string.IsNullOrWhiteSpace(Model.CustomerName) ? "the customer" : Model.CustomerName)</strong>@(string.IsNullOrWhiteSpace(Model.Email) ? "." : $" at {Model.Email}.")</p>
-<div class="alert alert-warning"><strong>Copy it now. It cannot be displayed again.</strong><br /><code style="word-break:break-all">@Model.Phrase</code></div>
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
+    ViewData["Title"] = "Customer invitation ready";
+    var baseUrl = (Configuration["PublicSite:BaseUrl"] ?? "https://squaretofourth.store").TrimEnd('/');
+    var inviteUrl = baseUrl + Url.Action("Index", "Onboarding", new { invite = Model.InviteLinkId });
+}
+<h1>Customer invitation ready</h1>
+<p>Send the setup link and code privately to <strong>@(string.IsNullOrWhiteSpace(Model.CustomerName) ? "the customer" : Model.CustomerName)</strong>@(string.IsNullOrWhiteSpace(Model.Email) ? "." : $" at {Model.Email}.") No portal login is required to start.</p>
+<div class="alert alert-warning">
+    <strong>Copy both now. They cannot be displayed again.</strong>
+    <div class="mt-2">Setup link: <a href="@inviteUrl" style="overflow-wrap:anywhere">@inviteUrl</a></div>
+    <div class="mt-2">Setup code: <code style="overflow-wrap:anywhere">@Model.Phrase</code></div>
+</div>
 <p>Uses: @Model.MaxUses. Expiry: @(Model.ExpiresAtUTC?.ToString("u") ?? "No expiry").</p>
 <a class="btn btn-primary" asp-action="Index">Return to keys</a>

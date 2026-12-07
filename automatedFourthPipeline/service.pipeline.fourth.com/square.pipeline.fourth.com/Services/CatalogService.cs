@@ -2,6 +2,7 @@
 using Square.Catalog;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -9,7 +10,7 @@ namespace square.pipeline.fourth.com.Services
 {
     public class CatalogService : BaseService
     {
-        public CatalogService(string apiToken, string baseUrl = null) : base(apiToken, baseUrl)
+        public CatalogService(string apiToken, string baseUrl = null, HttpClient httpClient = null) : base(apiToken, baseUrl, httpClient)
         {
         }
 

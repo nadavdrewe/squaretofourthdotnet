@@ -4,7 +4,6 @@ using com.fourth.pipeline.pos.Model;
 using Square;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 
 namespace domain.pipeline.fourth.com.SalesFactories.SalesRowFactories
@@ -36,13 +35,8 @@ namespace domain.pipeline.fourth.com.SalesFactories.SalesRowFactories
                 );
 
             //DO SOME CALCS - NEEDS TO BE IN POUNDS AND PENCE - SOURCE IS PENCE
-            var modifiersToAdd = 0.00M;
-            if (itemToCreateRowFor.Modifiers != null)
-            {
-                modifiersToAdd = Convert.ToDecimal(itemToCreateRowFor.Modifiers.Where(x => x != null).Sum(x => x.TotalPriceMoney?.Amount ?? x.BasePriceMoney?.Amount ?? 0)).DivideBy100();
-            }
-
-            var listPrice = (Convert.ToDecimal(itemToCreateRowFor.BasePriceMoney.Amount) * Convert.ToDecimal(itemToCreateRowFor.Quantity)).DivideBy100() + modifiersToAdd;
+            // Fourth expects the unit menu price; modifiers have separate rows.
+            var listPrice = Convert.ToDecimal(itemToCreateRowFor.BasePriceMoney.Amount).DivideBy100();
             var tax = Convert.ToDecimal(itemToCreateRowFor.TotalTaxMoney.Amount).DivideBy100();
             var pricePaid = Convert.ToDecimal(itemToCreateRowFor.TotalMoney.Amount).DivideBy100();
             var deducation = Convert.ToDecimal(itemToCreateRowFor.TotalDiscountMoney.Amount).DivideBy100();
@@ -65,7 +59,7 @@ namespace domain.pipeline.fourth.com.SalesFactories.SalesRowFactories
             salesItemRow.SubGroupDesc = categoryName;
 
             salesItemRow.Qty = itemToCreateRowFor.Quantity;
-            salesItemRow.ListPrice = listPrice; //is this x qty
+            salesItemRow.ListPrice = listPrice;
             salesItemRow.Tax = tax;
             salesItemRow.Currency = itemToCreateRowFor.BasePriceMoney.Currency?.ToString() ?? "";
             salesItemRow.PricePaid = pricePaid;

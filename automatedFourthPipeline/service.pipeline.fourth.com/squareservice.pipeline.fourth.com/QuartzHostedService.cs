@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Configuration;
 using Quartz;
 using Quartz.Spi;
 using ILArmyLogistics.Worker;
@@ -16,18 +15,15 @@ namespace squareservice.pipeline.fourth.com
         private readonly ISchedulerFactory _schedulerFactory;
         private readonly IJobFactory _jobFactory;
         private readonly IEnumerable<Schedule> _jobSchedules;
-        private readonly IConfiguration _configuration;
 
         public QuartzHostedService(
             ISchedulerFactory schedulerFactory,
             IJobFactory jobFactory,
-            IEnumerable<Schedule> jobSchedules,
-            IConfiguration configuration)
+            IEnumerable<Schedule> jobSchedules)
         {
             _schedulerFactory = schedulerFactory;
             _jobSchedules = jobSchedules;
             _jobFactory = jobFactory;
-            _configuration = configuration;
         }
         public IScheduler Scheduler { get; set; }
 
@@ -57,20 +53,11 @@ namespace squareservice.pipeline.fourth.com
                 .Build();
         }
 
-        private static ITrigger CreateTrigger(Schedule schedule)
+        public override async Task StopAsync(CancellationToken cancellationToken)
         {
-            return TriggerBuilder
-                .Create()
-                .WithIdentity($"{schedule.JobType.FullName}.trigger")
-                .WithCronSchedule(schedule.CronExpression)
-                .WithDescription(schedule.CronExpression)
-                .Build();
-        }
-
-
-        public override Task StopAsync(CancellationToken cancellationToken)
-        {
-            return base.StopAsync(cancellationToken);
+            await base.StopAsync(cancellationToken);
+            if (Scheduler != null)
+                await Scheduler.Shutdown(waitForJobsToComplete: false, cancellationToken);
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -81,19 +68,17 @@ namespace squareservice.pipeline.fourth.com
             foreach (var jobSchedule in _jobSchedules)
             {
                 var job = CreateJob(jobSchedule);
-                var trigger = CreateTrigger(jobSchedule);
+                var trigger = jobSchedule.CreateTrigger();
 
                 await Scheduler.ScheduleJob(job, trigger, stoppingToken);
             }
 
             await Scheduler.Start(stoppingToken);
 
-            if (_configuration.GetValue<bool>("SquareToFourthSales:RunOnStartup", false))
+            foreach (var jobSchedule in _jobSchedules)
             {
-                foreach (var jobSchedule in _jobSchedules)
-                {
+                if (jobSchedule.RunOnStartup)
                     await Scheduler.TriggerJob(new JobKey(jobSchedule.JobType.FullName), stoppingToken);
-                }
             }
         }
     }

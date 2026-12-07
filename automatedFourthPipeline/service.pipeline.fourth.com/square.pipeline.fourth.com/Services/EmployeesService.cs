@@ -2,6 +2,7 @@
 using Square.TeamMembers;
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -9,7 +10,7 @@ namespace square.pipeline.fourth.com.Services
 {
     public class EmployeesService : BaseService
     {
-        public EmployeesService(string apiToken, string baseUrl = null) : base(apiToken, baseUrl)
+        public EmployeesService(string apiToken, string baseUrl = null, HttpClient httpClient = null) : base(apiToken, baseUrl, httpClient)
         {
         }
 

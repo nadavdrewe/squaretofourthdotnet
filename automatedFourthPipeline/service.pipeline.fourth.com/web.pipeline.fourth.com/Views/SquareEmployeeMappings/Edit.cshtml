@@ -14,12 +14,8 @@
         <form asp-action="Edit">
             <div asp-validation-summary="ModelOnly" class="text-danger"></div>
             <input type="hidden" asp-for="Id" />
-            <input type="hidden" asp-for="WhenCreatedUTC" />
-            <div class="form-group">
-                <label asp-for="StoreIntegrationId" class="control-label"></label>
-                <select asp-for="StoreIntegrationId" class="form-control" asp-items="ViewBag.StoreIntegrationId"></select>
-                <span asp-validation-for="StoreIntegrationId" class="text-danger"></span>
-            </div>
+            <input type="hidden" asp-for="StoreIntegrationId" />
+            <p>@Model.StoreIntegration?.Store?.Brand?.Name / @Model.StoreIntegration?.Store?.Name</p>
             <div class="form-group">
                 <label asp-for="SquareTeamMemberId" class="control-label"></label>
                 <input asp-for="SquareTeamMemberId" class="form-control" />

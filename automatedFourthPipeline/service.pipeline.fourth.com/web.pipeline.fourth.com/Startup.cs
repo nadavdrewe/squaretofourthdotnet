@@ -126,6 +126,7 @@ namespace web.pipeline.fourth.com
             services.AddControllersWithViews();
             services.AddRazorPages();
             services.AddMemoryCache();
+            services.AddScoped<web.pipeline.fourth.com.Services.SquareSellerDirectory>();
             services.Configure<SquareOAuthOptions>(Configuration.GetSection("SquareOAuth"));
             services.AddRateLimiter(options =>
             {
@@ -166,6 +167,11 @@ namespace web.pipeline.fourth.com
             });
 
             services.AddScoped<SquareOAuthTokenService>();
+            services.AddScoped<SquareOAuthGrantValidator>();
+            services.AddScoped<SquareOAuthBackupRestore>();
+            services.AddScoped(_ => SquareOAuthSecretStorage.FromEnvironment());
+            services.AddScoped<global::domain.pipeline.fourth.com.Services.Square.Oauth.ISquareStoreLocationVerifier,
+                global::domain.pipeline.fourth.com.Services.Square.Oauth.SquareStoreLocationVerifier>();
             services.AddScoped<SquareCredentialService>();
             services.AddScoped<SquareOAuthConfigurationService>();
             services.AddScoped<ClientAccessService>();
@@ -239,8 +245,10 @@ namespace web.pipeline.fourth.com
                         path.StartsWithSegments("/sap") ||
                         path.StartsWithSegments("/Home") ||
                         path.StartsWithSegments("/ClientSetup") ||
+                        path.StartsWithSegments("/SquareAttendanceReview") ||
                         path.StartsWithSegments("/OauthLogin") ||
                         path.StartsWithSegments("/oauthredirect") ||
+                        path.StartsWithSegments("/square/connect") ||
                         path.StartsWithSegments("/Access") ||
                         path.StartsWithSegments("/HowTo") ||
                         path.StartsWithSegments("/health");

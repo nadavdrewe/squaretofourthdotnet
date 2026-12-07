@@ -23,49 +23,27 @@ namespace web.pipeline.fourth.com.Services
             _squareOAuthConfigurationService = squareOAuthConfigurationService;
         }
 
-        public async Task<string> GetAccessTokenAsync(BaseCredential credential)
+        public Task<string> GetAccessTokenAsync(BaseCredential credential) =>
+            SquareOAuthCredentialRefresh.GetAccessTokenAsync(_context, credential, GetApiBaseUrl, ValidateAndRefreshAsync);
+
+        private async Task<ObtainTokenResponse> ValidateAndRefreshAsync(BaseCredential credential, string origin, bool due)
         {
-            if (credential == null)
-            {
-                throw new InvalidOperationException("Square credential not found.");
-            }
+            var application = await _squareOAuthConfigurationService.GetApplicationForCredentialAsync(credential);
+            SquareOAuthTokenService.ValidateApplicationBinding(credential, application, origin);
 
-            if (SquareOAuthTokenService.IsRefreshDue(credential, DateTime.UtcNow))
-            {
-                var metadata = SquareOAuthTokenMetadata.FromStoredValue(credential.SupplimentalData2);
-                var environment = metadata?.GetEnvironment(credential.BaseEndpoint);
-                var application = await _squareOAuthConfigurationService.GetApplicationForCredentialAsync(credential);
-                var applicationId = metadata?.SquareOAuthApplicationId;
-                if (applicationId.HasValue && application == null)
-                {
-                    throw new InvalidOperationException(
-                        $"Square OAuth application {applicationId.Value} no longer exists.");
-                }
-                var isValid = application != null
-                    ? _squareOAuthConfigurationService.TryValidate(application, out var settings, out var configurationError)
-                    : _squareOAuthConfigurationService.TryValidate(environment, out settings, out configurationError);
-                if (!isValid)
-                {
-                    throw new InvalidOperationException(configurationError);
-                }
+            if (!due) return null;
 
-                var refreshResponse = await _squareOAuthTokenService.RefreshSquareToken(
-                    settings.ClientId,
-                    settings.ClientSecret,
-                    credential.RefreshToken,
-                    baseUrl: GetApiBaseUrl(credential));
+            var environment = SquareOAuthEnvironment.GetEnvironmentFromBaseUrl(origin);
+            var isValid = application != null
+                ? _squareOAuthConfigurationService.TryValidate(application, out var settings, out var configurationError)
+                : _squareOAuthConfigurationService.TryValidate(environment, out settings, out configurationError);
+            if (!isValid)
+                throw new InvalidOperationException(configurationError);
+            if (!string.IsNullOrWhiteSpace(credential.ClientId) && credential.ClientId != settings.ClientId)
+                throw new InvalidOperationException("Square OAuth configuration does not match the seller connection.");
 
-                SquareOAuthTokenService.ApplyTokenResponse(credential, refreshResponse);
-                _context.Update(credential);
-                await _context.SaveChangesAsync();
-            }
-
-            if (string.IsNullOrWhiteSpace(credential.LatestAccessToken))
-            {
-                throw new InvalidOperationException("Square credential does not have a usable access token.");
-            }
-
-            return credential.LatestAccessToken;
+            return await _squareOAuthTokenService.RefreshSquareToken(
+                settings.ClientId, settings.ClientSecret, SquareOAuthSecretStorage.FromEnvironment().ReadRefreshToken(credential), baseUrl: origin);
         }
 
         public async Task<SquareClient> CreateClientAsync(BaseCredential credential)

@@ -1,0 +1,15 @@
+@{ Layout = "_OnboardingLayout"; ViewData["Title"] = "Connect Square"; }
+<h1>Connect Square</h1>
+<p>Use your Square seller login. You do not need a login for this portal.</p>
+<ol>
+    <li>Enter the code from your integration administrator and select <strong>Continue to Square</strong>.</li>
+    <li>Sign in on the Square page that opens, even if you already have your dashboard open. Check the business and requested permissions before approving.</li>
+    <li>Stay in this tab until you return here and see <strong>Square connected</strong>. Seeing your Square dashboard alone does not confirm a connection.</li>
+</ol>
+<p>If you lose the tab or connection, wait up to 10 minutes from the start of your last attempt, then enter the same code here again. If you already approved access in Square, ask your administrator to check whether the connection was saved.</p>
+<form asp-controller="SquareConnect" asp-action="Index" method="post" asp-antiforgery="true">
+    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+    <label for="code">Connection code</label>
+    <input class="form-control" id="code" name="code" type="password" autocomplete="off" spellcheck="false" required autofocus />
+    <button class="btn btn-primary mt-4" type="submit">Continue to Square</button>
+</form>

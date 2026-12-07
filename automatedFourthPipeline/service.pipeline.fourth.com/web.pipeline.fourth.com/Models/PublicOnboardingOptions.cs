@@ -7,6 +7,7 @@ namespace web.pipeline.fourth.com.Models
 
     public class PublicOnboardingInputModel
     {
+        public string InviteLinkId { get; set; }
         public string ClientName { get; set; }
         public string Email { get; set; }
         public string SetupKey { get; set; }

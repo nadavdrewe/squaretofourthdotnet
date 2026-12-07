@@ -1,10 +1,10 @@
 # Square to Fourth Testing Status for Senior Management
 
-Generated: 2026-07-07
+Sandbox baseline generated: 2026-07-07 · Readiness interpretation updated: 2026-11-18
 
 ## Executive Summary
 
-The Square to Fourth integration has been tested end to end in the Square sandbox for both sales and hospitality/labor data. The latest readiness baseline is sandbox run `20260706235456`.
+Square sandbox access, transformation and worker generate-only mode were verified for sales and timecards. The baseline is run `20260706235456`; it does not include a Fourth import or validate pay hours, trading totals or planned rotas.
 
 The verified flow is:
 
@@ -14,7 +14,7 @@ The verified flow is:
 4. Run the worker in generate-only mode.
 5. Persist generated payloads, run results, and structured stage/event logs to SQL audit records.
 
-The current caveat is that live Fourth submission has not yet been executed. The Fourth upload code and OAuth login path are implemented, but production/pre-live Fourth credentials, scope, API base URL, and timesheet XML endpoint still need to be supplied before live upload can be enabled.
+The baseline produced legacy payloads, not verified Fourth-compatible submissions. The [integration build plan](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md) tracks the outstanding sales and route-specific T&A work and which additional feeds are optional.
 
 ## Latest Test Window
 
@@ -93,9 +93,9 @@ Employee mapping was verified through SQL-backed Square-to-Fourth mappings, with
 | Square | Refunds API | Create/read linked payment refunds. |
 | Square | Team Members API | Create/read team members used for hospitality/labor mapping. |
 | Square | Labor API | Create/read timecards for clock-in/clock-out testing. |
-| Fourth | OAuth 2.0 token endpoint | Implemented and tested for Fourth login/token handling. |
-| Fourth | Sales CSV upload client | Implemented, but not yet live-submitted pending Fourth credentials/endpoints. |
-| Fourth | Timesheet XML upload client | Implemented, but not yet live-submitted pending Fourth credentials/endpoints. |
+| Fourth | Generic login/token handling | Local coverage only; each feed's actual auth contract still needs independent verification. |
+| Fourth | POS Gateway CSV | Upload plumbing exists; financial validation and Fourth test-import evidence still required. |
+| Fourth | Timesheet XML | Legacy generation and upload plumbing; not evidence of 5b/5c/5d support. |
 | SQL Server | Pipeline audit tables | Persist generated CSV/XML payloads, row counts, statuses, windows, and file paths. |
 | SQL Server | Pipeline event log table | Persist structured job, brand, store, API-read, transform, file, upload, and failure events. |
 
@@ -161,15 +161,9 @@ Worker generate-only artifacts:
 
 ## Current Readiness Position
 
-The Square read, transformation, worker generation, SQL persistence, product/modifier coverage, payment/refund coverage, and hospitality/labor coverage are ready for a Fourth endpoint validation run.
+Before any feed can be called live end to end:
 
-Before this can be called live end to end, the project still needs:
-
-- Fourth production or pre-live `ClientId`.
-- Fourth `ClientSecret`.
-- Fourth OAuth scope.
-- Fourth API base URL.
-- Fourth sales endpoint confirmation.
-- Fourth timesheet XML endpoint confirmation.
-- SMTP details if failure email alerts should be enabled.
-- A narrow live Fourth upload test window reviewed against Fourth-side receipt/validation logs.
+- Verify Square production consent and refresh. Finish POS sales remediation and reconcile a test-store trading day in Fourth using confirmed host, credentials and mappings.
+- Pin and build T&A 5b/5c/5d separately. Verify UK payroll preview for 5b and the combined 5c path, and Labour Productivity actuals for 5c/5d. Historical Artist Residence SOAP and these sandbox artifacts do not count as current REST acceptance.
+- Only scope published rota sync if requested. Fourth → Square is feasible against the documented APIs but is not implemented; planned shifts from Square into Fourth need vendor confirmation.
+- Verify release enablement, separate alerts (including SMTP if required) and rollback per [integration build plan](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md).

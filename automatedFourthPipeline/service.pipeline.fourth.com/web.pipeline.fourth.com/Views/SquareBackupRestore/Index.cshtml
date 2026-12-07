@@ -1,0 +1,39 @@
+@model web.pipeline.fourth.com.Controllers.SquareBackupRestorePage
+@inject web.pipeline.fourth.com.Services.SquareSellerDirectory Sellers
+@{ ViewData["Title"] = "Restore Square connection"; }
+<h1>Restore Square connection</h1>
+<p>@Model.BrandName</p>
+<p>Use this only if the primary credential is missing. A revoked grant requires the seller to reconnect.</p>
+@if (Model.Backups.Length == 0)
+{
+    <p>No backups found for this client.</p>
+}
+@foreach (var backup in Model.Backups)
+{
+    <section>
+        <h2>@backup.Environment backup</h2>
+        <p>Square business: <strong>@(await Sellers.NameAsync(Model.BrandId, backup.Environment, backup.MerchantId, Context.RequestAborted) ?? "Business name unavailable")</strong> · Local Square app @backup.ApplicationId · @backup.BackedUpAtUtc.ToString("u")</p>
+        <details><summary>Seller ID</summary><code>@backup.MerchantId</code></details>
+        @if (backup.HasGrantBinding)
+        {
+            <form method="post" asp-action="Restore">
+                <input type="hidden" name="brandId" value="@Model.BrandId" />
+                <input type="hidden" name="backupId" value="@backup.Id" />
+                <label>
+                    Restore reason
+                    <select name="reason" required>
+                        <option value="">Choose a reason</option>
+                        <option value="MissingPrimaryRecord">Primary credential missing</option>
+                        <option value="DatabaseRecovery">Database recovery</option>
+                    </select>
+                </label>
+                <button type="submit" class="btn btn-primary">Restore and show access token once</button>
+            </form>
+        }
+        else
+        {
+            <p>This backup predates verified restore. Ask the seller to reconnect.</p>
+        }
+    </section>
+}
+<a asp-controller="ClientSetup" asp-action="Index">Back to Client Setup</a>

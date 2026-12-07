@@ -133,7 +133,10 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
 
                 var dataset = generator._squareLocationDatasets.Single(x => x.Location.Id == location.Id);
                 var completedOrders = dataset.orders.Where(x => x.State == OrderState.Completed).ToList();
-                var rows = generator.CreateSalesRows(fourthConfig?.UnitId ?? "LIVE_TEST_UNIT").ToList();
+                var destination = fourthConfig == null
+                    ? SquareExportTestMapping.For(generator, "LIVE_TEST_UNIT")
+                    : new FourthSalesExportContext(location.Id, fourthConfig);
+                var rows = generator.CreateSalesRows(destination).ToList();
 
                 rows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TAB_OPEN).ShouldBe(completedOrders.Count);
                 rows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.TAB_CLOSE).ShouldBe(completedOrders.Count);
@@ -142,7 +145,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 rows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.MODIFIER_ITEM).ShouldBe(CountExpectedModifierRows(completedOrders));
                 rows.Count(x => x.TransactionTypeCode == TransactionTypeCodes.DISC_ITEM).ShouldBe(CountExpectedDiscountRows(completedOrders));
 
-                rows.All(x => x.SiteLocationCode == location.Id).ShouldBeTrue();
+                rows.All(x => x.SiteLocationCode == destination.SiteLocationCode).ShouldBeTrue();
 
                 if (completedOrders.Count > 0)
                 {
@@ -219,7 +222,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
 
             var dataset = generator._squareLocationDatasets.Single(x => x.Location.Id == location.Id);
             var completedOrders = dataset.orders.Where(x => x.State == OrderState.Completed).ToList();
-            var rows = generator.CreateSalesRows("LIVE_TOKEN_TEST_UNIT").ToList();
+            var rows = generator.CreateSalesRows(SquareExportTestMapping.For(generator, "LIVE_TOKEN_TEST_UNIT")).ToList();
 
             var tempOutputDirectory = Path.Combine(Path.GetTempPath(), "fourth-live-square-tests");
             Directory.CreateDirectory(tempOutputDirectory);

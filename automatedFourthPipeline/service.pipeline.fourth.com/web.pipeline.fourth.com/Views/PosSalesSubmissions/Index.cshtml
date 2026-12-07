@@ -1,0 +1,17 @@
+@model IReadOnlyList<web.pipeline.fourth.com.Controllers.PosSalesListItem>
+@{ ViewData["Title"] = "POS sales submissions"; }
+<h1>POS sales submissions</h1>
+<p>Latest 100 dispatch claims. A file receipt is not confirmation that Fourth imported the sales.</p>
+<table class="table">
+    <thead><tr><th>Trading date</th><th>Fourth site</th><th>Delivery</th><th>Latest review</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var item in Model)
+    {
+        <tr>
+            <td>@item.TradingDate.ToString("yyyy-MM-dd")</td><td>@item.Site</td><td>@item.Status</td>
+            <td>@(item.LatestDecision?.ToString() ?? "Not reviewed")</td>
+            <td><a asp-action="Details" asp-route-id="@item.Id">View submission</a></td>
+        </tr>
+    }
+    </tbody>
+</table>

@@ -2,9 +2,15 @@
 
 ## Current Objective
 
-Finish the Square to Fourth update on .NET 10 with reproducible sandbox coverage for sales and hospitality/labor data.
+Finish the .NET 10 integration with independently verified Square → Fourth POS sales and UK actual-hours adapters (5b, 5c, 5d). Use the [integration build plan](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md) as the scope index, the [remediation plan](SQUARE_FOURTH_REMEDIATION_PLAN.md) for sales/shared fixes and the [T&A plan](SQUARE_FOURTH_TA_5B_5C_5D_BUILD_PLAN.md) for worked hours.
+
+Do not combine planned and worked shifts. Fourth → Square published rotas are a separate optional build with separate Square write consent; Square → Fourth planned-shift import is discovery only until Fourth confirms a supported route. Optional employee/payroll reads are for mapping or reconciliation. Restricted `TnARecords`, legacy SOAP, HR master-data writes and payroll execution are not core deliverables. Keep upload/publish disabled until each feed passes its own test and pilot gate.
+
+Use the [implementation queue](SQUARE_FOURTH_INTEGRATION_BUILD_PLAN.md#implementation-queue-and-ownership) for workstream ownership, prerequisites and handoffs. Square seller OAuth/refresh, Fourth-side acceptance and any Square App Marketplace listing have distinct gates. Do not describe a live consent test as vendor certification.
 
 ## Current Status
+
+The dated checks below are historical baselines, not current proof of vendor acceptance. The local mapping migration remains unapplied; sales still needs financial and upload-contract verification, and T&A needs the route-specific REST guides and tests. Artist Residence's historical SOAP path supplies a regression fixture, not REST acceptance evidence.
 
 - .NET 10 solution builds: `dotnet build service.pipeline.fourth.com.sln --no-restore` passed on 2026-07-07 with `14` existing warnings and `0` errors.
 - Square sandbox read replay is passing for payment/refund readiness run `20260706235456`.
@@ -65,6 +71,12 @@ dotnet list service.pipeline.fourth.com.sln package --vulnerable --include-trans
 ## Sandbox Seed Log
 
 Record every intentional Square sandbox seed run here so old data can be found again by absolute date and run ID.
+
+### 2026-11-18 Sales-only smoke test
+
+- Sandbox location: `Default Test Account` (`L8WQDAS2AGWZC`). Two create attempts each completed two sandbox card payments, one for £4.75 and one for £8.25; neither attempt reached CSV output. The synthetic order references start with `fourth-smoke-`.
+- Read-only smoke replay `20261118203622` selected the latest pair and wrote `C:\Users\nadav\AppData\Local\Temp\square-to-fourth-sandbox-sales-20261118203622.csv`: eight rows and £13.00 in reconciled tenders.
+- The sandbox API token was used, not a newly issued OAuth grant. This is sandbox acquisition and CSV evidence only. No Fourth request or production Square write.
 
 ### 2026-07-06 Payment/Refund Product/Labor Seed
 
@@ -305,6 +317,139 @@ Record every intentional Square sandbox seed run here so old data can be found a
   - Distinct clock-in dates in XML: `7`.
 
 ## Implementation Log
+
+### 2026-11-18 SQL Server migration rehearsal
+
+- Explicit LocalDB test migrated from empty through `20261118184130_PosGatewayMappingApproval`, seeded an encrypted Square grant and an old attendance checkpoint, then applied the three new migrations twice. Verified the grant ciphertext and checkpoint were unchanged, no binding was guessed, no backup was backfilled and no POS delivery was enabled.
+- Passed against a disposable database. This verifies the migration chain, not the contents of or upgrade to a shared database.
+
+### 2026-11-18 Local SQL Server concurrency verification
+
+- All six explicit LocalDB cases passed: one overlapping POS dispatch claim, one cross-store attendance case, three refresh races and the new backup restore race. The test paused the first mock Square refresh while a second restore attempted the same backup; only one token request, one restore and one audit entry completed.
+- Used disposable LocalDB schemas and synthetic Square responses. No shared database, deployed binary or vendor system was touched.
+
+### 2026-11-18 OAuth token transport
+
+- Square's SDK required an existing bearer token even on first exchange. Code exchange and refresh now POST directly to the official token endpoint without bearer auth, with a bounded timeout and no automatic application retry. The portal passes the callback request's cancellation token into the code exchange. A failed token request never reaches activation.
+- Offline HTTP fixtures prove one token POST for each operation when Square reports an ambiguous 503. This is not live consent or refresh evidence.
+- A successful token HTTP response is rejected before activation or refresh persistence if it lacks a bearer access token or a future expiration with an explicit offset. The transport fixtures cover unusable responses for both grants.
+- The portal callback rejects ambiguous parameters, sets no-store/no-referrer response headers and refuses to exchange a production code without an active encryption key. A SQLite/controller regression verifies an existing seller connection survives missing storage, duplicate callback parameters and an unsuccessful Square token request.
+
+### 2026-11-18 Verify Square Store Mapping Ownership
+
+- Square location mapping screens now scope all read/write actions to platform administrators or the owner of the matching brand. A mapping cannot be transferred between integrations.
+- Active mapping creation and edits check the exact Square location, seller and UK/GBP production scope with the current stored token, without refreshing it. The brand lock guards duplicate active mappings and changes of the selected credential during confirmation.
+
+### 2026-11-18 Verify the Square Grant Before Portal Activation
+
+- The production OAuth callback now checks the returned token's Square application, merchant, selected read scopes and the presence of a UK GBP location before replacing any active connection. Missing requested permissions or unrequested timecard/write grants fail closed. Sandbox does not call production token status.
+- Offline fixtures exercise both environments and rejected grants without calling Square. This does not replace live consent/refresh evidence.
+
+### 2026-11-18 Sales-only Square consent by default
+
+- Portal consent requests only sales scopes unless the owner explicitly selects Time & Attendance. The same selected scopes are stored in the pending authorization; the sales OAuth probe uses the same scope policy.
+- Scheduled attendance reads and the legacy XML preview are now off by default. Each store needs an explicit attendance mode and stored Square authorization metadata requesting timecards. This keeps sales-only clients such as B Bagel out of Square Labor reads; no delivery mode is enabled.
+
+### 2026-11-18 Optional UK Sales OAuth Scope Verification
+
+- Added production-only `--sales-scopes` to the scoped Square OAuth probe. It checks the Square location's UK/GBP metadata and the exact token's app, seller and required read permissions without requesting hours or calling Fourth. The flag does not refresh or write unless the separately approved `--refresh` is also specified.
+
+### 2026-11-18 UK-only POS Currency Scope
+
+- The current rollout is UK only. Scheduled and scoped POS sales readiness require a GB Square location in GBP, with GBP amounts throughout linked source records. The Test preflight also refuses non-GBP sales rows. Non-UK sandbox artifacts remain previews and cannot pass dispatch readiness.
+
+### 2026-11-18 Offline POS Correction Evidence
+
+- Added a read-only comparison of a previously sent POS file (verified against the recorded SHA-256) and a same-scope sales preview. It reports added, missing and changed transaction IDs and flags identity ambiguities, including re-used row ordinals and changed tenders without a source ID.
+- No file, ledger entry or remote state is changed. The report does not authorize a replay, void or deletion.
+
+### 2026-11-18 POS CSV Identity and Check Structure
+
+- Validate exact emitted bytes for unique transaction IDs, required check fields, sequential check activities and opening/closing markers. Invalid timestamps, non-UTF-8/BOM and overly long fields also hold delivery. Existing transaction IDs are not changed.
+- The validation runs in sales preview, Test preflight and the scheduled dispatch gate. It is separate from Square money reconciliation and Fourth acceptance.
+
+### 2026-11-18 Fourth 5d Aggregate Receipt Evidence
+
+- Added a bounded offline reader for the 5d FAQ result shape. It checks the organisation and expected batch count, reports full/partial/none/ambiguous aggregate evidence and drops raw employee error text.
+- No aggregate outcome releases a retry or means downstream acceptance. The reader is not wired to any live delivery route; the full Fourth submission and response contracts remain required.
+
+### 2026-11-18 Shared Fourth Attendance Source Preflight
+
+- Added a read-only adapter input selector for one exact attendance revision and tenant/store. It checks the current Square binding, persisted source integrity, the dedicated workforce location and employee mappings, and pending refresh/deletion evidence before returning the normalized input.
+- Local regression exercises a real persisted Square poller revision and holds stale, altered, cross-brand, remapped and pending-change evidence. No Fourth wire format, credentials, submission or route acceptance were assumed.
+
+### 2026-11-18 Attendance Source Window Boundaries
+
+- Recheck Square search results against inclusive-start/exclusive-end UTC bounds for the selected start/end field. The newest revision is authoritative; an older in-window copy cannot replace a newer out-of-window copy. Targeted older-card updates remain independent of the search window.
+- Regression cases cover exact Europe/London midnight on 23- and 25-hour days, the older-copy case and the targeted reread. Derive paid-break duration separately from persisted break instants without changing historical observation hashes or deciding payable minutes.
+
+### 2026-11-18 Database-backed POS Test Preflight
+
+- Replaced the local-profile check with a read-only command that requires an explicit brand and store integration and loads only that store's disabled Test connection. It verifies the encrypted credential and paired endpoint configuration without making a vendor request.
+- An optional preview CSV check verifies destination scope, groups and no refund rows, then reports the SHA-256 of the exact bytes reviewed. This is not a source-reconciliation or import acceptance check.
+
+### 2026-11-18 Shared POS Payload Readiness Checks
+
+- One-store preview and scheduled upload candidates now use the same payload policy for reconciliations, refund-format approval, group classification, site/day/revenue-centre scope and the file-size limit. Preview reports hold codes; an upload candidate logs them before any dispatch claim or Fourth request. Local policy success is not Fourth acceptance.
+
+### 2026-11-18 Bind POS Approval to the Reviewed Mapping
+
+- Production approval now carries a fingerprint of the exact active Square location and Fourth sales mapping. Changes to the site, revenue centre, Unit ID or selected mapping rows hold scheduled dispatch. Changed or replaced settings cannot be approved using an older portal form.
+- Generated additive migration `20261118184130_PosGatewayMappingApproval`; it was not applied to the shared database. Existing rows without an approval fingerprint fail closed on the updated worker.
+
+### 2026-11-18 Tenant-Scoped POS Gateway Database Connections
+
+- The scheduled worker resolves each store's approved production gateway connection from SQL. The portal shows connection status to the owning brand and allows platform admins to stage credentials or enable an approved production row. Staging disables delivery and resets approval; Test rows are never scheduled.
+- Generated code-first migration `20261118183534_PosGatewayDatabaseConnections`. With approval, backed up and verified the remote `FourthSalesPipelineContext`, applied the 10 pending additive migrations including the new one, and verified the migration ID and unique store/environment index. The new table contained zero rows and zero enabled connections. No service binaries were deployed and no Fourth requests were made.
+- Release build and 207 default tests passed. B Bagel credentials are not tied to a database row: no matching brand was found in the target. Confirm or onboard its brand/store before staging the Test row.
+
+### 2026-11-18 POS Gateway Major/Family Group Report
+
+- The Square sales exporter now prefers the catalog reporting category, retaining legacy and unambiguous single-category support. Unknown or ambiguous classifications are not guessed.
+- The offline `--list-pos-gateway-groups` command reports the distinct Major/Family pairs actually emitted for one site and trading date, plus revenue centre codes and the unresolved row count. B Bagel's actual list still needs a scoped sales preview and catalog review; no upload or catalog write.
+
+### 2026-11-18 B Bagel POS Gateway Test Configuration
+
+- Fourth confirmed sales-only for B Bagel; their attendance stays on Fourth eClock. Blank Unit ID is allowed. Confirm the test store's selected POS site and revenue centre values and provide the Major/Family group list before acceptance testing.
+- The POS client accepts exact paired HTTPS token/files URLs under a shared service path. B Bagel's credentials are in the local worker's user-secrets profile, separate from scheduled store connections. The profile check opens no connection and sends no data. No deployment or upload was enabled.
+
+### 2026-11-18 Preserve Attendance While Employee Mapping Is Missing
+
+- Persist validated clock and break facts on otherwise valid Square timecards held for a missing Fourth employee number. A hold never gets a fallback destination ID. Existing conflicts and location mismatches still hold the card.
+- Local SQLite coverage proves the next advancing run can reread an older held card by ID after adding its store mapping, retain the same Square source hash, and append just one source-ready revision without needing a new Square revision or webhook.
+- Release build and 196 default tests passed. No deployment, migration, or live vendor call.
+
+### 2026-11-18 Scoped Square Employee Mapping Administration
+
+- Restricted all employee mapping actions to administrators and active owners of the matching brand's Square integration, including the create selector and all direct read/write actions. Edits cannot transfer mappings across stores or overwrite the original creation time.
+- Active duplicates and surrounding whitespace are reported as validation errors. Fourth employee IDs remain text and retain leading zeros. Regression coverage uses local in-memory SQLite.
+
+### 2026-11-18 POS Dispatch Preview and Authentication Outcome
+
+- Sales date overrides and recovery windows are preview-only, even with both upload switches enabled. Overrides cannot start a Fourth connection or claim a POS dispatch.
+- An unsuccessful gateway token request is recorded as `AuthenticationFailed` without a file POST or leaked response. An ambiguous upload remains `UnknownOutcome`; neither result releases the dispatch hold.
+- Release build and 194 default tests passed. No live requests, shared migrations or deployment.
+
+### 2026-11-18 Store-local Attendance Source Dates
+
+- Removed the scheduled worker's remaining fixed UTC offset for the legacy attendance preview. Both attendance paths now select the last closed store-local midnight window; this is not a Fourth payroll-date rule. POS sales keeps its own cutover. Every store uses the same job-start instant when selecting periods.
+- Tests cover 23- and 25-hour London source days, the instant on either side of a boundary, and different sales/attendance dates for the same run. Release build and 182 default tests passed. No shared systems were changed.
+
+### 2026-11-18 Retired Generic Square Attendance Upload
+
+- Removed generic Fourth credential lookup, login and XML send from the scheduled Square worker. Stale upload flags cannot trigger vendor calls or block normalized attendance intake. The legacy XML remains preview-only; POS Gateway sales delivery is independent.
+- Release build and default suite passed (180 tests). No deployment, migrations, or live vendor writes. Fourth 5b/5c/5d contract and route acceptance work remains open.
+
+### 2026-11-05 Confirmed Per-Store Mapping Slice
+
+- Added `FourthSalesExportContext`; production sales generation requires confirmed destination values, applies configured sales site/revenue centre code/description to every row, and rejects mixed-location datasets.
+- Blank sales UnitId is supported. Unspecified/category-based revenue centre mappings fail explicitly; no default centre or implicit Square-ID destination is used.
+- Added `FourthWorkforceStoreConfigs` with one mapping per store integration; independent location code, inactive by default. Worker skips unconfigured workforce exports without blocking sales, and workforce audit fields no longer reuse sales target identifiers.
+- Updated scheduled/admin export paths and mapping forms. Mapping controller customer authorization now scopes list/read/create/edit/delete/workforce operations; creation/update timestamps are server controlled.
+- Generated migration `20261105112744_ConfirmedFourthStoreMappings` and a local idempotent SQL script. Neither was applied to a database. Existing sales mappings must be explicitly confirmed after upgrade; workforce codes are not backfilled or guessed.
+- Full solution build passed with 13 warnings and zero errors. Default suite: 106 domain tests and one POS test passed; 23 new mapping/admin tests. Live/explicit tests were not executed. No Square seed, live Fourth upload or deployment was run.
+- Remaining work is tracked in `SQUARE_FOURTH_REMEDIATION_PLAN.md`; this slice does not validate Fourth financial/T&A contracts or complete live readiness.
+- NuGet restore surfaced existing transitive `System.Security.Cryptography.Pkcs` 10.0.0 security advisories; package remediation is still required before release.
 
 ### 2026-07-07 Structured DB Logging Slice
 

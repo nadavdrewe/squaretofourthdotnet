@@ -1,0 +1,17 @@
+@model web.pipeline.fourth.com.Controllers.SquareConnectionClientInput
+@{ ViewData["Title"] = "Set up a Square integration"; }
+<h1>Set up a Square integration</h1>
+<p>Create the UK integration before inviting the merchant. The owner contact is separate from the person who approves access in Square.</p>
+<form asp-action="CreateClient" method="post" asp-antiforgery="true">
+    <div asp-validation-summary="All" class="text-danger"></div>
+    <div class="form-group">
+        <label asp-for="Name">Integration name</label>
+        <input asp-for="Name" class="form-control" required />
+    </div>
+    <div class="form-group">
+        <label asp-for="OwnerEmail">Integration owner email</label>
+        <input asp-for="OwnerEmail" type="email" class="form-control" required />
+        <small>If a confirmed portal user already has this email, they will be assigned as owner. Otherwise it is recorded as a contact for your team.</small>
+    </div>
+    <button type="submit" class="btn btn-primary">Save and set up invitation</button>
+</form>

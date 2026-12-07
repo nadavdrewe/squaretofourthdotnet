@@ -11,9 +11,11 @@ namespace domain.pipeline.fourth.com.Services.Square
     public class SquareLocationSalesDataset
     {
         public Location Location { get; set; }
+        public SquareSalesTradingClock TradingClock { get; set; }
         public IEnumerable<Order> orders { get; set; }
         public IEnumerable<Payment> paymentsForOrders { get; set; }
         public IEnumerable<PaymentRefund> refundsForOrders { get; set; }
+        public int SeparateAmountRefundOrders { get; set; }
     }
 
     public class SquareBrandSalesDataset

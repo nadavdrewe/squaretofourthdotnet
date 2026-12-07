@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace web.pipeline.fourth.com.Controllers
 {
-    [Authorize]
+    [Authorize(Roles = "Administrator")]
     public class PipelineRunRecordsController : Controller
     {
         private readonly FourthPipelineContext _context;
