@@ -1,3 +1,4 @@
+@using System.Globalization
 @{
     Layout = null;
     ViewData["Title"] = "Square to Fourth";
@@ -96,6 +97,23 @@
         .suite-heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin-bottom: 18px; }
         .suite-heading h2 { max-width: 640px; margin: 0; font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1; letter-spacing: -0.055em; }
         .suite-heading p { max-width: 390px; margin: 0; color: var(--muted); font-size: 0.9rem; line-height: 1.55; text-align: right; }
+        .updates { margin-top: 46px; padding: clamp(16px, 3.8vw, 38px); border: 1px solid var(--line); border-radius: 25px; scroll-margin-top: 24px; background: rgba(255, 255, 252, 0.58); }
+        .updates-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 22px; }
+        .updates-heading h2 { margin: 5px 0 0; font-size: clamp(1.75rem, 3.6vw, 2.6rem); line-height: 1.06; letter-spacing: -0.055em; }
+        .updates-kicker { margin: 0; color: var(--green); font: 500 0.72rem/1.4 "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
+        .updates-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+        .update-card { min-width: 0; padding: clamp(14px, 2.2vw, 24px); border: 1px solid var(--line); border-radius: 14px; background: #fffefa; }
+        .update-card:first-child { grid-column: 1 / -1; border-left: 4px solid var(--green); background: #edf6f0; }
+        .update-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font: 500 0.75rem/1.4 "DM Mono", monospace; }
+        .update-area { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #e9f2ec; color: #164f3a; }
+        .update-card:first-child .update-area { background: #deede1; }
+        .update-meta time { color: #45544c; white-space: nowrap; }
+        .update-card h3 { margin: 12px 0 6px; font-size: 1.13rem; letter-spacing: -0.027em; }
+        .update-card:first-child h3 { font-size: clamp(1.2rem, 2.4vw, 1.48rem); }
+        .update-card p { max-width: 72ch; margin: 0; color: #4b5851; font-size: 0.91rem; line-height: 1.55; }
+        .updates-link { color: var(--green); font-size: 0.9rem; font-weight: 700; text-underline-offset: 4px; }
+        .updates-jump { display: inline-block; margin-top: 11px; }
+        .updates-link:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
         .service-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
         .service-card { position: relative; min-height: 252px; display: flex; flex-direction: column; overflow: hidden; padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: rgba(255, 255, 252, 0.68); transition: transform 160ms ease, box-shadow 160ms ease; }
         .service-card:hover { transform: translateY(-3px); box-shadow: 0 18px 38px rgba(30, 62, 49, 0.1); }
@@ -150,6 +168,9 @@
             .flow-card h2 { font-size: 1.38rem; }
             .step { grid-template-columns: 29px minmax(0, 1fr); gap: 10px; }
             .service-card { min-height: 0; }
+            .updates { margin-top: 30px; border-radius: 18px; }
+            .updates-heading { margin-bottom: 15px; }
+            .updates-grid { grid-template-columns: minmax(0, 1fr); }
         }
 
         @@media (prefers-reduced-motion: reduce) {
@@ -203,6 +224,7 @@
                         <text>Admin access is required to select the client and begin a Square connection.</text>
                     }
                 </p>
+                <a class="updates-link updates-jump" href="#latest-updates">See latest updates</a>
             </section>
 
             <aside id="connection-flow" class="flow-card" aria-label="Setup flow">
@@ -223,6 +245,32 @@
                 <div class="security"><strong>What the client needs:</strong> their normal Square login and permission to approve the requested read access. The integration stores renewable tokens, not the client's password.</div>
             </aside>
         </main>
+
+        <section id="latest-updates" class="updates" aria-labelledby="updates-title">
+            <div class="updates-heading">
+                <div>
+                    <p class="updates-kicker">Release notes</p>
+                    <h2 id="updates-title">Latest updates</h2>
+                </div>
+                @if (User.IsInRole("Administrator"))
+                {
+                    <a class="updates-link" asp-controller="SquareDailySales" asp-action="Index">Open daily sales reconciliation</a>
+                }
+            </div>
+            <ul class="updates-grid">
+                @foreach (var update in PortalUpdates.Latest)
+                {
+                    <li class="update-card">
+                        <div class="update-meta">
+                            <span class="update-area">@update.Area</span>
+                            <time datetime="@update.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)">@update.Date.ToString("d MMM yyyy", CultureInfo.GetCultureInfo("en-GB"))</time>
+                        </div>
+                        <h3>@update.Title</h3>
+                        <p>@update.Description</p>
+                    </li>
+                }
+            </ul>
+        </section>
 
         <section class="suite" aria-labelledby="suite-title">
             <div class="suite-heading">
