@@ -8,10 +8,10 @@
     var report = Model.Dashboard?.Comparison;
     var dashboardNet = report == null ? (decimal?)null : report.CollectedBeforeRefunds - report.Refunded;
     var residual = dashboardNet.HasValue ? Model.Snapshot.Evidence.UnexplainedNet(dashboardNet.Value) : null;
-    var dashboardError = TempData["DashboardCheckError"] as string;
-    var result = Model.Snapshot.Evidence.CsvStatus(Model.Snapshot.Provisional, Model.Run.Rows, Model.Snapshot.Holds);
-    var independentMismatch = (report != null && (!report.Matched || residual != 0)) || newest?.Matches == false;
-    var resultTone = independentMismatch || dashboardError != null ? "alert-danger" : result switch
+    var dashboardError = Model.Dashboard?.Failure;
+    var result = Model.CsvStatus;
+    var independentMismatch = Model.IndependentMismatch;
+    var resultTone = independentMismatch ? "alert-danger" : result switch
     {
         SquareDailyCsvStatus.Reconciled => "alert-success",
         SquareDailyCsvStatus.NeedsReview => "alert-danger",
@@ -32,14 +32,14 @@
     {
         <strong>Needs review — do not submit this CSV.</strong><span> Check the differences and exceptions below.</span>
     }
+    else if (dashboardError != null)
+    {
+        <strong>Square report check failed — do not submit.</strong><span> This run stays on hold until a new Square report check passes.</span>
+    }
     else if (independentMismatch)
     {
         <strong>Independent Square report mismatch — do not submit.</strong>
         @if (result == SquareDailyCsvStatus.Reconciled) { <span> The Square API and CSV match, but the independent report does not.</span> }
-    }
-    else if (dashboardError != null)
-    {
-        <strong>Independent Square report could not be checked.</strong><span> See the error below before relying on a previous comparison.</span>
     }
     else if (result == SquareDailyCsvStatus.Reconciled)
     {
@@ -57,7 +57,8 @@
     <p class="text-muted">No independent Square report has been matched. The status above compares the Square API with the saved CSV.</p>
 }
 <p><strong>Exact CSV SHA-256:</strong> <code style="overflow-wrap:anywhere">@Model.Snapshot.PayloadSha256</code> · @Model.Run.Rows rows
-    <a class="ml-2" asp-action="Download" asp-route-id="@Model.Run.Id">Download checked preview</a></p>
+    <a class="btn btn-sm ml-2 @(Model.HoldDownload ? "btn-outline-danger" : "btn-outline-primary")"
+       asp-action="Download" asp-route-id="@Model.Run.Id">@(Model.HoldDownload ? "Download HOLD CSV" : "Download checked preview")</a></p>
 <h2 class="h5">Square source vs Fourth CSV</h2>
 <div class="table-responsive"><table class="table table-sm">
     <thead><tr><th scope="col">Measure</th><th scope="col">Square source</th><th scope="col">Fourth CSV</th><th scope="col">CSV minus Square</th></tr></thead>

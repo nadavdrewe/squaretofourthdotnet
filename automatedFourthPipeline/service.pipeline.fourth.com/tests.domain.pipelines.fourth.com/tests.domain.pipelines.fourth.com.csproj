@@ -64,6 +64,7 @@
     <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareOAuthWebhooksController.cs" Link="FourthSales\SquareOAuthWebhooksController.cs" />
     <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareAttendanceReviewController.cs" Link="FourthSales\SquareAttendanceReviewController.cs" />
     <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareRefundReviewController.cs" Link="FourthSales\SquareRefundReviewController.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\SquareDailySalesController.cs" Link="FourthSales\SquareDailySalesController.cs" />
     <Compile Include="..\web.pipeline.fourth.com\Models\ClientSetupDashboardViewModel.cs" Link="FourthSales\ClientSetupDashboardViewModel.cs" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <Folder Include="NewFolder\" />

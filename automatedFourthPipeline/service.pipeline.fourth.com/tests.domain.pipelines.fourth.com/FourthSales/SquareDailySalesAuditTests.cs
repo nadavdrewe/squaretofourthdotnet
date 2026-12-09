@@ -213,6 +213,12 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             (await Check()).ShouldBeFalse();
             await Dashboard(true, 0m);
             (await Check()).ShouldBeTrue();
+            await Add(SquareDailySalesDispatchReview.DashboardEvent, new { PayloadSha256 = "csv-hash", Failure = "Unreadable export" });
+            (await Check()).ShouldBeFalse();
+            await Review(8.30m);
+            (await Check()).ShouldBeFalse(); // Another type of review cannot clear a failed dashboard check.
+            await Dashboard(true, 0m);
+            (await Check()).ShouldBeTrue();
             await Add(SquareDailySalesDispatchReview.SnapshotEvent, snapshot);
             (await Check()).ShouldBeFalse(); // A duplicate snapshot is ambiguous, even when its contents agree.
         }

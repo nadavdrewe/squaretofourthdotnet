@@ -54,8 +54,9 @@ namespace domain.pipeline.fourth.com.Services.Square
             if (string.IsNullOrWhiteSpace(json)) return false;
             using var result = JsonDocument.Parse(json);
             var root = result.RootElement;
-            return Text(root, "PayloadSha256") == payloadHash && Amount(root, "UnexplainedNet", out var residual) && residual == 0 &&
-                root.TryGetProperty("Comparison", out var comparison) && Bool(comparison, "Matched", true) &&
+            return Text(root, "PayloadSha256") == payloadHash && string.IsNullOrWhiteSpace(Text(root, "Failure")) &&
+                Amount(root, "UnexplainedNet", out var residual) && residual == 0 &&
+                root.TryGetProperty("Comparison", out var comparison) && comparison.ValueKind == JsonValueKind.Object && Bool(comparison, "Matched", true) &&
                 Amount(comparison, "MismatchCount", out var mismatches) && mismatches == 0;
         }
 

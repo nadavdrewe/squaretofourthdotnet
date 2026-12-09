@@ -111,14 +111,19 @@ namespace web.pipeline.fourth.com.Controllers
             var snapshot = await ReadSnapshot(id, ct);
             if (snapshot == null || !DigestMatches(await Runs().Where(x => x.Id == id).Select(x => x.Payload).SingleOrDefaultAsync(ct), snapshot))
                 return Conflict("The saved CSV does not match its evidence. Generate a new preview.");
-            var entries = await db.PipelineEventLogs.AsNoTracking().Where(x => x.PipelineRunRecordId == id && x.DataType == Kind &&
+            return View(await ReadDetails(record, snapshot, ct));
+        }
+
+        private async Task<SquareDailyRunDetails> ReadDetails(SquareDailyRunSummary record, SquareDailySnapshot snapshot, CancellationToken ct)
+        {
+            var entries = await db.PipelineEventLogs.AsNoTracking().Where(x => x.PipelineRunRecordId == record.Id && x.DataType == Kind &&
                 x.EventType == ComparisonEvent).OrderByDescending(x => x.Id).Take(10).Select(x => x.DetailsJson).ToListAsync(ct);
             var latestDashboard = Read<SquareDailyDashboardResult>(await db.PipelineEventLogs.AsNoTracking()
-                .Where(x => x.PipelineRunRecordId == id && x.DataType == Kind && x.EventType == DashboardEvent)
+                .Where(x => x.PipelineRunRecordId == record.Id && x.DataType == Kind && x.EventType == DashboardEvent)
                 .OrderByDescending(x => x.Id).Select(x => x.DetailsJson).FirstOrDefaultAsync(ct));
-            return View(new SquareDailyRunDetails(record, snapshot, entries.Select(x => Read<SquareDailyIndependentResult>(x))
+            return new SquareDailyRunDetails(record, snapshot, entries.Select(x => Read<SquareDailyIndependentResult>(x))
                 .Where(x => x != null && x.PayloadSha256 == snapshot.PayloadSha256).ToArray(),
-                latestDashboard?.PayloadSha256 == snapshot.PayloadSha256 ? latestDashboard : null));
+                latestDashboard?.PayloadSha256 == snapshot.PayloadSha256 ? latestDashboard : null);
         }
 
         [HttpPost, ValidateAntiForgeryToken, EnableRateLimiting("square-oauth")]
@@ -130,35 +135,27 @@ namespace web.pipeline.fourth.com.Controllers
             if (record == null) return NotFound();
             var snapshot = await ReadSnapshot(id, ct);
             if (snapshot == null || !DigestMatches(record.Payload, snapshot)) return Conflict("The saved CSV does not match its evidence.");
-            if (snapshot.Provisional || snapshot.DashboardBasis == null)
-                return Conflict("Generate a new closed-day preview with comparable Square API evidence.");
             var comparison = await CheckDashboard(snapshot, record, transactions, confirmScope, ct);
-            if (comparison != null)
-            {
-                SaveDashboard(record, comparison);
-                await db.SaveChangesAsync(ct);
-            }
+            SaveDashboard(record, comparison);
+            await db.SaveChangesAsync(ct);
             return RedirectToAction(nameof(Details), new { id });
         }
 
         private void SaveDashboard(PipelineRunRecord run, SquareDailyDashboardResult report) =>
-            db.PipelineEventLogs.Add(Event(run, DashboardEvent, report.Comparison.Matched && report.UnexplainedNet == 0 ? "Matched" : "Mismatch", JsonSerializer.Serialize(report)));
+            db.PipelineEventLogs.Add(Event(run, DashboardEvent, report.Failure != null ? "Failed" :
+                report.Passed ? "Matched" : "Mismatch", JsonSerializer.Serialize(report)));
 
         private async Task<SquareDailyDashboardResult> CheckDashboard(SquareDailySnapshot snapshot, PipelineRunRecord record,
             IFormFile transactions, bool confirmScope, CancellationToken ct)
         {
-            if (snapshot.Provisional || snapshot.DashboardBasis == null)
-            {
-                TempData["DashboardCheckError"] = "The source and CSV checks ran, but this run has no comparable closed-day Square API evidence.";
-                return null;
-            }
-            if (!confirmScope || transactions == null || transactions.Length is <= 0 or > MaxDashboardBytes)
-            {
-                TempData["DashboardCheckError"] = "Confirm the scope and select a Square Transactions CSV up to 12 MB.";
-                return null;
-            }
             var actor = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.Identity?.Name;
-            if (string.IsNullOrWhiteSpace(actor)) return null;
+            SquareDailyDashboardResult Failed(string reason) =>
+                new(actor, DateTime.UtcNow, snapshot.PayloadSha256, null, null, Failure: reason);
+            if (string.IsNullOrWhiteSpace(actor)) return Failed("Sign in again before checking the export.");
+            if (snapshot.Provisional || snapshot.DashboardBasis == null)
+                return Failed("Generate a closed-day preview with comparable Square API evidence.");
+            if (!confirmScope || transactions == null || transactions.Length is <= 0 or > MaxDashboardBytes)
+                return Failed("Confirm the scope and select a Square Transactions CSV up to 12 MB.");
             try
             {
                 using var input = transactions.OpenReadStream();
@@ -171,12 +168,12 @@ namespace web.pipeline.fourth.com.Controllers
                     Convert.ToHexString(SHA256.HashData(bytes)), result,
                     snapshot.Evidence.UnexplainedNet(result.CollectedBeforeRefunds - result.Refunded));
             }
-            catch (Exception ex) when (ex is InvalidDataException or DecoderFallbackException or CsvHelper.CsvHelperException
+            catch (Exception ex) when (ex is IOException or InvalidDataException or DecoderFallbackException or CsvHelper.CsvHelperException
                 or TimeZoneNotFoundException or InvalidTimeZoneException or OverflowException)
             {
-                TempData["DashboardCheckError"] = ex is InvalidDataException ? ex.Message : "Could not read this Square Transactions export. Check the file and filters.";
+                // Persist a safe reason, not the uploaded report or raw input.
+                return Failed(ex is InvalidDataException ? ex.Message : "Could not read this Square Transactions export. Check the file and filters.");
             }
-            return null;
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -215,7 +212,12 @@ namespace web.pipeline.fourth.com.Controllers
             if (record == null) return NotFound();
             var snapshot = await ReadSnapshot(id, ct);
             if (snapshot == null || !DigestMatches(record.Payload, snapshot)) return Conflict("The saved CSV does not match its evidence.");
-            return File(Encoding.UTF8.GetBytes(record.Payload), "text/csv", record.OutputFileName);
+            var details = await ReadDetails(new SquareDailyRunSummary(record.Id, record.BrandName, record.StoreName,
+                record.SquareLocationId, record.TransactionDate, record.PeriodStartUtc, record.PeriodEndUtc,
+                record.Status, record.WhenCreatedUTC, record.RowCount), snapshot, ct);
+            var filename = record.OutputFileName ?? $"fourth-reconciliation-{record.Id}.csv";
+            if (details.HoldDownload) filename = Path.GetFileNameWithoutExtension(filename) + "-HOLD.csv";
+            return File(Encoding.UTF8.GetBytes(record.Payload), "text/csv", filename);
         }
 
         private static bool DigestMatches(string csv, SquareDailySnapshot snapshot) => csv != null &&
@@ -277,7 +279,16 @@ namespace web.pipeline.fourth.com.Controllers
         IReadOnlyList<SquareDailyIndependentMeasure> Measures, bool Matches);
     public sealed record SquareDailySalesPage(SquareDailySalesInput Input, IReadOnlyList<SquareDailyRunSummary> Recent, int Stores);
     public sealed record SquareDailyDashboardResult(string Operator, DateTime AtUtc, string PayloadSha256,
-        string ReportSha256, SquareDashboardComparison Comparison, decimal? UnexplainedNet = null);
+        string ReportSha256, SquareDashboardComparison Comparison, decimal? UnexplainedNet = null, string Failure = null)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool Passed => Failure == null && Comparison is { Matched: true, MismatchCount: 0 } && UnexplainedNet == 0;
+    }
     public sealed record SquareDailyRunDetails(SquareDailyRunSummary Run, SquareDailySnapshot Snapshot,
-        IReadOnlyList<SquareDailyIndependentResult> Comparisons, SquareDailyDashboardResult Dashboard = null);
+        IReadOnlyList<SquareDailyIndependentResult> Comparisons, SquareDailyDashboardResult Dashboard = null)
+    {
+        public SquareDailyCsvStatus CsvStatus => Snapshot.Evidence.CsvStatus(Snapshot.Provisional, Run.Rows, Snapshot.Holds);
+        public bool IndependentMismatch => (Dashboard != null && !Dashboard.Passed) || Comparisons.FirstOrDefault()?.Matches == false;
+        public bool HoldDownload => CsvStatus != SquareDailyCsvStatus.Reconciled || IndependentMismatch;
+    }
 }
