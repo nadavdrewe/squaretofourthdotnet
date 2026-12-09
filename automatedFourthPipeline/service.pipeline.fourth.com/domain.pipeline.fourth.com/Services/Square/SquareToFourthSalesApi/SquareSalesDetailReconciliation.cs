@@ -97,14 +97,14 @@ namespace domain.pipeline.fourth.com.Services.Square
                             Flag(order.Id, "MissingOrDuplicateLineId", line.Uid);
                             continue;
                         }
-                        var modifierAmounts = SquareSalesModifierAmounts.Project(line);
+                        var modifierAmounts = SquareSalesModifierAmounts.Project(line, order.Taxes);
                         var item = itemRows[line.Uid].Take(2).ToArray();
                         if (item.Length != 1 || line.BasePriceMoney?.Amount == null || line.TotalMoney?.Amount == null ||
                             !SameQuantity(item[0].Qty, line.Quantity) || string.IsNullOrEmpty(item[0].Currency) ||
                             item[0].Currency != CurrencyOf(line.BasePriceMoney) ||
                             item[0].List != Pounds(line.BasePriceMoney) ||
                             item[0].Paid != Pounds(line.TotalMoney) - (modifierAmounts.Verified ? modifierAmounts.Paid : 0) ||
-                            item[0].Tax != Pounds(line.TotalTaxMoney) || item[0].Discount !=
+                            item[0].Tax != Pounds(line.TotalTaxMoney) - (modifierAmounts.Verified ? modifierAmounts.Modifiers.Sum(x => x.Tax) : 0) || item[0].Discount !=
                                 (modifierAmounts.FullComp ? modifierAmounts.ParentDiscount : Pounds(line.TotalDiscountMoney)))
                             Flag(order.Id, "CsvSalesItemMismatch", line.Uid);
 
@@ -144,11 +144,11 @@ namespace domain.pipeline.fourth.com.Services.Square
                             if (modifierAmounts.Modifiers.Any(x => string.IsNullOrWhiteSpace(x.Plu)))
                                 Flag(order.Id, "ModifierPluUnverified", line.Uid);
                             var expectedModifiers = modifierAmounts.Modifiers.Select(x =>
-                                (x.Source.Name ?? "", x.Plu, x.Currency, x.UnitPrice, x.Paid, Quantity: (decimal?)x.Quantity));
+                                (x.Source.Name ?? "", x.Plu, x.Currency, x.UnitPrice, x.Paid, x.Tax, Quantity: (decimal?)x.Quantity));
                             var actualModifiers = csvModifiers.Select(x =>
-                                (x.Description, x.Plu, x.Currency, x.List, x.Paid, Quantity: ParseQuantity(x.Qty)));
+                                (x.Description, x.Plu, x.Currency, x.List, x.Paid, x.Tax, Quantity: ParseQuantity(x.Qty)));
                             if (!expectedModifiers.Order().SequenceEqual(actualModifiers.Order()) ||
-                                csvModifiers.Any(x => x.Tax != 0 || x.Discount != 0))
+                                csvModifiers.Any(x => x.Discount != 0))
                                 Flag(order.Id, "CsvModifierMismatch", line.Uid);
                         }
                     }

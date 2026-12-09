@@ -537,6 +537,71 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             (item.PricePaid + modifiers.Sum(x => x.PricePaid)).ShouldBe(close.PricePaid);
         }
 
+        [TestCase("verified")]
+        [TestCase("mixed")]
+        [TestCase("wrong-penny")]
+        [TestCase("discounted")]
+        public void CamdenInclusiveVatIsSplitOnlyWhenTheOriginalLineProvesIt(string scenario)
+        {
+            var gross = scenario == "discounted" ? 1179 : 1180;
+            var vat = scenario == "wrong-penny" ? 196 : 197;
+            var taxes = new[]
+            {
+                new OrderLineItemTax { Uid = "vat", Type = OrderLineItemTaxType.Inclusive,
+                    Scope = OrderLineItemTaxScope.LineItem, Percentage = "20.0", AppliedMoney = Money(vat) },
+                new OrderLineItemTax { Uid = "other", Type = OrderLineItemTaxType.Inclusive,
+                    Scope = OrderLineItemTaxScope.LineItem, Percentage = "0", AppliedMoney = Money(0) }
+            };
+            var applied = new OrderLineItemAppliedTax { TaxUid = "vat", AppliedMoney = Money(vat) };
+            var order = new Order
+            {
+                Id = "order", LocationId = "loc", State = OrderState.Completed,
+                CreatedAt = "2026-04-18T09:10:00Z", ClosedAt = "2026-04-18T09:15:00Z",
+                Taxes = taxes, TotalMoney = Money(gross), TotalTaxMoney = Money(vat),
+                Discounts = scenario == "discounted" ? [new OrderLineItemDiscount { Uid = "discount", Name = "Discount", AppliedMoney = Money(1) }] : [],
+                Tenders = [new Tender { Id = "cash", Type = TenderType.Cash, AmountMoney = Money(gross) }],
+                LineItems = [new OrderLineItem { Uid = "line", Name = "Pastrami", Quantity = "1", BasePriceMoney = Money(820),
+                    TotalMoney = Money(gross), TotalTaxMoney = Money(vat),
+                    TotalDiscountMoney = Money(scenario == "discounted" ? 1 : 0),
+                    AppliedDiscounts = scenario == "discounted" ? [new OrderLineItemAppliedDiscount { DiscountUid = "discount", AppliedMoney = Money(1) }] : [],
+                    AppliedTaxes = scenario == "mixed" ? [applied, new OrderLineItemAppliedTax { TaxUid = "other", AppliedMoney = Money(0) }] : [applied],
+                    Modifiers = new[] { ("Onion Bagel", 10), ("No Pickles", 0), ("Add Smoked Salmon", 350) }
+                        .Select(x => new OrderLineItemModifier { Uid = x.Item1, Name = x.Item1, CatalogObjectId = x.Item1,
+                            Quantity = "1", BasePriceMoney = Money(x.Item2), TotalPriceMoney = Money(x.Item2) }).ToArray() }]
+            };
+            var generator = new SquareToFourthCSVGenerator("unused")
+            {
+                _squareBrandSalesDataset = new SquareBrandSalesDataset
+                { allProductVariations = [], allItems = [], allCategories = [] }
+            };
+            generator._squareLocationDatasets.Add(new SquareLocationSalesDataset
+            {
+                Location = new Location { Id = "loc" }, TradingClock = new SquareSalesTradingClock("Europe/London"),
+                orders = [order], paymentsForOrders = []
+            });
+            var rows = generator.CreateSalesRows(SquareExportTestMapping.For(generator, "UNIT")).ToArray();
+            var itemRows = rows.Where(x => x.TransactionTypeCode == "SALES_ITEM" || x.TransactionTypeCode == "MODIFIER_ITEM").ToArray();
+            using var stream = new System.IO.MemoryStream();
+            SquarePosSalesPreview.WriteCsv(stream, rows);
+            var report = SquareSalesDetailReconciliation.CheckCsv(generator._squareLocationDatasets, stream.ToArray());
+            if (scenario != "verified")
+            {
+                report.Sample.Select(x => x.Code).ShouldContain("ChargedModifierAllocationUnverified");
+                return;
+            }
+            report.Passed.ShouldBeTrue();
+            itemRows.Select(x => x.PricePaid).ShouldBe([8.20m, 0.10m, 0m, 3.50m]);
+            itemRows.Select(x => x.Tax).ShouldBe([1.37m, 0.02m, 0m, 0.58m]);
+            itemRows.All(x => x.TaxConv == x.Tax).ShouldBeTrue();
+            itemRows.Sum(x => x.Tax).ShouldBe(1.97m);
+            itemRows[0].Tax += 0.01m;
+            itemRows[1].Tax -= 0.01m;
+            using var wrongSplit = new System.IO.MemoryStream();
+            SquarePosSalesPreview.WriteCsv(wrongSplit, rows);
+            SquareSalesDetailReconciliation.CheckCsv(generator._squareLocationDatasets, wrongSplit.ToArray())
+                .Sample.Select(x => x.Code).ShouldContain("CsvModifierMismatch");
+        }
+
         [TestCase(3, 28, 23)]
         [TestCase(10, 24, 25)]
         public void TradingWindow_UsesAdjacentLondonBoundariesAcrossDst(int month, int day, int hours)

@@ -246,11 +246,12 @@ namespace domain.pipeline.fourth.com.Services.Square
                                     _squareBrandSalesDataset.allCategories);
 
                                 var lineItemRow = SalesItemFactory.Create(employee, order, item, prodVariationForItem, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, itemCateogoryName);
-                                var modifierAmounts = SquareSalesModifierAmounts.Project(item);
+                                var modifierAmounts = SquareSalesModifierAmounts.Project(item, order.Taxes);
                                 if (modifierAmounts.Verified)
                                 {
                                     lineItemRow.PricePaid -= modifierAmounts.Paid;
                                     lineItemRow.PricePaidConv -= modifierAmounts.Paid;
+                                    lineItemRow.Tax = lineItemRow.TaxConv = lineItemRow.Tax - modifierAmounts.Modifiers.Sum(x => x.Tax);
                                     if (modifierAmounts.FullComp)
                                     {
                                         lineItemRow.Deduction = lineItemRow.DeductionConv = modifierAmounts.ParentDiscount;
@@ -276,6 +277,7 @@ namespace domain.pipeline.fourth.com.Services.Square
                                             modifierRow.Currency = amounts.Currency;
                                             modifierRow.PricePaid = modifierRow.PricePaidConv = amounts.Paid;
                                             modifierRow.ListPrice = modifierRow.ListPriceConv = amounts.UnitPrice;
+                                            modifierRow.Tax = modifierRow.TaxConv = amounts.Tax;
                                         }
                                         data.Add(modifierRow);
                                     }
