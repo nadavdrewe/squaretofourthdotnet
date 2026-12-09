@@ -100,6 +100,7 @@
         .updates { margin-top: 46px; padding: clamp(16px, 3.8vw, 38px); border: 1px solid var(--line); border-radius: 25px; scroll-margin-top: 24px; background: rgba(255, 255, 252, 0.58); }
         .updates-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 22px; }
         .updates-heading h2 { margin: 5px 0 0; font-size: clamp(1.75rem, 3.6vw, 2.6rem); line-height: 1.06; letter-spacing: -0.055em; }
+        .updates-note { max-width: 46ch; margin: 8px 0 0; font-size: 0.9rem; }
         .updates-kicker { margin: 0; color: var(--green); font: 500 0.72rem/1.4 "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
         .updates-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
         .update-card { min-width: 0; padding: clamp(14px, 2.2vw, 24px); border: 1px solid var(--line); border-radius: 14px; background: #fffefa; }
@@ -251,6 +252,7 @@
                 <div>
                     <p class="updates-kicker">Release notes</p>
                     <h2 id="updates-title">Latest updates</h2>
+                    <p class="updates-note">These improvements are rolling out in stages and may not be available for every store yet.</p>
                 </div>
                 @if (User.IsInRole("Administrator"))
                 {
