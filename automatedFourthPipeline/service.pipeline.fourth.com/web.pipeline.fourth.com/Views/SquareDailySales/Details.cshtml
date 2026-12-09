@@ -1,5 +1,6 @@
 @model web.pipeline.fourth.com.Controllers.SquareDailyRunDetails
 @using System.Globalization
+@using domain.pipeline.fourth.com.Services.Square
 @{
     ViewData["Title"] = "Daily sales reconciliation evidence";
     var newest = Model.Comparisons.FirstOrDefault();
@@ -8,49 +9,53 @@
     var dashboardNet = report == null ? (decimal?)null : report.CollectedBeforeRefunds - report.Refunded;
     var residual = dashboardNet.HasValue ? Model.Snapshot.Evidence.UnexplainedNet(dashboardNet.Value) : null;
     var dashboardError = TempData["DashboardCheckError"] as string;
-    var warning = Model.Snapshot.Provisional || Model.Snapshot.Holds.Count > 0 || dashboardError != null ||
-        report?.Matched == false || (report?.Matched == true && residual != 0);
+    var result = Model.Snapshot.Evidence.CsvStatus(Model.Snapshot.Provisional, Model.Run.Rows, Model.Snapshot.Holds);
+    var independentMismatch = (report != null && (!report.Matched || residual != 0)) || newest?.Matches == false;
+    var resultTone = independentMismatch || dashboardError != null ? "alert-danger" : result switch
+    {
+        SquareDailyCsvStatus.Reconciled => "alert-success",
+        SquareDailyCsvStatus.NeedsReview => "alert-danger",
+        SquareDailyCsvStatus.OpenDay => "alert-warning",
+        _ => "alert-secondary"
+    };
     string Format(decimal? value, bool money) => value.HasValue ? value.Value.ToString(money ? "£#,##0.00;−£#,##0.00;£0.00" : "N0", CultureInfo.GetCultureInfo("en-GB")) : "—";
 }
 <div class="page-header"><div><h1 class="page-title">@Model.Run.Store · @Model.Run.Day.ToString("dd MMM yyyy")</h1>
     <p>@Model.Run.Brand · @Model.Snapshot.Environment · Square location @Model.Run.Location</p>
 </div><a class="btn btn-outline-secondary" asp-action="Index">All reconciliations</a></div>
-<div class="alert @(warning ? "alert-warning" : "alert-info")">
-    @if (Model.Snapshot.Provisional)
+<div class="alert @resultTone" role="status">
+    @if (result == SquareDailyCsvStatus.OpenDay)
     {
         <strong>Provisional — the trading day is open.</strong><span> Generate a new preview after close.</span>
     }
-    else if (Model.Snapshot.Holds.Count > 0)
+    else if (result == SquareDailyCsvStatus.NeedsReview)
     {
-        <strong>Held — do not submit this file.</strong>
+        <strong>Needs review — do not submit this CSV.</strong><span> Check the differences and exceptions below.</span>
+    }
+    else if (independentMismatch)
+    {
+        <strong>Independent Square report mismatch — do not submit.</strong>
+        @if (result == SquareDailyCsvStatus.Reconciled) { <span> The Square API and CSV match, but the independent report does not.</span> }
     }
     else if (dashboardError != null)
     {
-        <strong>Latest dashboard check could not run.</strong><span> Any previous result below is historical.</span>
+        <strong>Independent Square report could not be checked.</strong><span> See the error below before relying on a previous comparison.</span>
     }
-    else if (report?.Matched == false)
+    else if (result == SquareDailyCsvStatus.Reconciled)
     {
-        <strong>Dashboard mismatch — review the transaction exceptions below.</strong>
-    }
-    else if (report?.Matched == true && residual != 0)
-    {
-        <strong>Dashboard transactions match Square API, but the CSV bridge is not reconciled.</strong>
-    }
-    else if (report?.Matched == true)
-    {
-        <strong>Sales checks reconcile to the penny.</strong><span> No Fourth delivery or acceptance is implied.</span>
-    }
-    else if (newest?.Matches == true && newest.Measures?.Any(x => x.Key == "captured") == true)
-    {
-        <strong>Saved totals match the independent report.</strong><span> No Fourth delivery or acceptance is implied.</span>
+        <strong>Reconciled — Square API and Fourth CSV match.</strong><span> No Fourth delivery or acceptance is implied.</span>
     }
     else
     {
-        <strong>Preview only — independent Square report not matched.</strong>
+        <strong>No sales — nothing to send for this trading day.</strong>
     }
     @if (Model.Snapshot.Holds.Count > 0) { <div>@string.Join(", ", Model.Snapshot.Holds)</div> }
     <div>Scope: @Model.Run.StartUtc.ToString("yyyy-MM-dd HH:mm:ss") to @Model.Run.EndUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC (end exclusive); @Model.Snapshot.TimeZone, @Model.Snapshot.Cutover local cutover.</div>
 </div>
+@if (!independentMismatch && dashboardError == null && report == null && newest?.Matches != true)
+{
+    <p class="text-muted">No independent Square report has been matched. The status above compares the Square API with the saved CSV.</p>
+}
 <p><strong>Exact CSV SHA-256:</strong> <code style="overflow-wrap:anywhere">@Model.Snapshot.PayloadSha256</code> · @Model.Run.Rows rows
     <a class="ml-2" asp-action="Download" asp-route-id="@Model.Run.Id">Download checked preview</a></p>
 <h2 class="h5">Square source vs Fourth CSV</h2>
@@ -60,7 +65,7 @@
     @foreach (var amount in amounts)
     {
         <tr><th scope="row">@amount.Label</th><td>@Format(amount.Square, amount.Money)</td><td>@Format(amount.Fourth, amount.Money)</td>
-            <td class="@(amount.Difference is decimal d && d != 0 ? "text-danger" : "")">@Format(amount.Difference, amount.Money)</td></tr>
+            <td class="@(amount.Difference is decimal d && d != 0 ? "text-danger font-weight-bold" : "")">@Format(amount.Difference, amount.Money)</td></tr>
     }
     </tbody>
 </table></div>
@@ -106,8 +111,8 @@ else
     var csvNet = amounts.SingleOrDefault(x => x.Key == "net-tenders")?.Fourth;
     var noClosedCheck = amounts.SingleOrDefault(x => x.Key == "capture-no-check")?.Square;
     var outsideCapture = amounts.SingleOrDefault(x => x.Key == "check-other-window")?.Square;
-    <div class="alert @(report.Matched ? "alert-info" : "alert-warning")">
-        <strong>@(report.Matched ? "Dashboard transactions match the Square API." : "Dashboard transactions do not match the Square API.")</strong>
+    <div class="alert @(report.Matched && residual == 0 ? "alert-success" : "alert-danger")">
+        <strong>@(!report.Matched ? "Dashboard transactions do not match the Square API." : residual == 0 ? "Dashboard transactions and the Fourth CSV reconcile." : "Dashboard matches the Square API, but the CSV difference is unresolved.")</strong>
         <p class="mb-1">@report.PaymentEvents dashboard payment events · @report.ApiPaymentLegs API payment legs · @report.RefundEvents dashboard refunds · @report.OutsideWindow rows outside the window.</p>
         <p class="mb-1">@Format(report.CollectedBeforeRefunds, true) collected before refunds − @Format(report.Refunded, true) refunded = @Format(collected, true) net collected.
             Fourth closed-check net: @Format(csvNet, true). Dashboard less closed-check net: @Format(collected - csvNet, true).</p>

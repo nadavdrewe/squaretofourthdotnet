@@ -20,6 +20,36 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
         private static readonly DateTime Start = new(2026, 11, 18, 4, 0, 0, DateTimeKind.Utc);
         private static readonly DateTime End = Start.AddDays(1);
 
+        [TestCase("match", SquareDailyCsvStatus.Reconciled)]
+        [TestCase("penny", SquareDailyCsvStatus.NeedsReview)]
+        [TestCase("hold", SquareDailyCsvStatus.NeedsReview)]
+        [TestCase("missing", SquareDailyCsvStatus.NeedsReview)]
+        [TestCase("duplicate", SquareDailyCsvStatus.NeedsReview)]
+        [TestCase("source-issue", SquareDailyCsvStatus.NeedsReview)]
+        [TestCase("open", SquareDailyCsvStatus.OpenDay)]
+        [TestCase("empty", SquareDailyCsvStatus.NoSales)]
+        [TestCase("empty-with-sales", SquareDailyCsvStatus.NeedsReview)]
+        public void CsvStatusNeverShowsGreenWithoutCompleteClosedDayEvidence(string scenario, SquareDailyCsvStatus expected)
+        {
+            string[] keys = ["checks", "gross", "discounts", "net-items", "item-tax", "check-total", "tips",
+                "service-charges", "tender-count", "tenders", "refund-count", "refunds", "net-tenders"];
+            var amount = scenario == "empty" ? 0m : 7m;
+            var measures = keys.Select(key => new SquareDailyMeasure(key, key, amount, amount)).ToList();
+            if (scenario == "penny") measures[3] = measures[3] with { Fourth = amount - 0.01m };
+            if (scenario == "missing") measures[3] = measures[3] with { Fourth = null };
+            if (scenario == "duplicate") measures.Add(measures[3]);
+            string[] holds = scenario switch
+            {
+                "hold" => ["GroupClassification"],
+                "open" => ["TradingDayOpen"],
+                "empty" or "empty-with-sales" => ["NoCsvRows"],
+                _ => []
+            };
+            var evidence = new SquareDailySalesEvidence(measures, [], scenario == "source-issue" ? 1 : 0, 0);
+            evidence.CsvStatus(scenario == "open", scenario.StartsWith("empty", StringComparison.Ordinal) ? 0 : 52, holds)
+                .ShouldBe(expected);
+        }
+
         [Test]
         public void ExcludesOnlyVerifiedAmountRefundPlaceholdersFromSalesChecks()
         {

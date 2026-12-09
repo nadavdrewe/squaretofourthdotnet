@@ -19,10 +19,33 @@ namespace domain.pipeline.fourth.com.Services.Square
         decimal? ExpectedAmount = null, decimal? ActualAmount = null, string Explanation = null);
     public sealed record SquareDailyTimingEntry(string CheckId, string PaymentId, string CapturedAt,
         decimal Amount, bool CapturedOutsideWindow);
+    public enum SquareDailyCsvStatus { Reconciled, NeedsReview, OpenDay, NoSales }
+
     public sealed record SquareDailySalesEvidence(IReadOnlyList<SquareDailyMeasure> Measures,
         IReadOnlyList<SquareDailyIssue> Examples, int RawIssueCount, int CsvRefundIssueCount,
         IReadOnlyList<SquareDailyTimingEntry> TimingEntries = null, int TimingEntryCount = 0)
     {
+        public SquareDailyCsvStatus CsvStatus(bool provisional, int rows, IReadOnlyList<string> holds)
+        {
+            if (rows < 0 || holds == null || Measures == null ||
+                RawIssueCount != 0 || CsvRefundIssueCount != 0 || Examples?.Count != 0 ||
+                Measures.Any(x => x.Difference is decimal delta && delta != 0) ||
+                holds.Any(x => x != "TradingDayOpen" && (rows != 0 || x != "NoCsvRows")))
+                return SquareDailyCsvStatus.NeedsReview;
+
+            if (provisional) return SquareDailyCsvStatus.OpenDay;
+            if (holds.Contains("TradingDayOpen")) return SquareDailyCsvStatus.NeedsReview;
+            string[] required = ["checks", "gross", "discounts", "net-items", "item-tax", "check-total", "tips",
+                "service-charges", "tender-count", "tenders", "refund-count", "refunds", "net-tenders"];
+            if (required.Any(key => Measures.Where(m => m.Key == key).Take(2).ToArray() is not [{ Fourth: not null }]))
+                return SquareDailyCsvStatus.NeedsReview;
+            if (rows == 0)
+                return required.All(key => Measures.Any(m => m.Key == key && m.Square == 0))
+                    ? SquareDailyCsvStatus.NoSales : SquareDailyCsvStatus.NeedsReview;
+            return holds.Count == 0 && Measures.Any(m => m.Key == "checks" && m.Square > 0)
+                ? SquareDailyCsvStatus.Reconciled : SquareDailyCsvStatus.NeedsReview;
+        }
+
         public decimal? UnexplainedNet(decimal dashboardNet) => dashboardNet -
             Measures.SingleOrDefault(x => x.Key == "net-tenders")?.Fourth -
             Measures.SingleOrDefault(x => x.Key == "capture-no-check")?.Square +

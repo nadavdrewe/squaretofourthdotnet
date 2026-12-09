@@ -4,7 +4,7 @@
     var choices = (Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewData["Stores"];
 }
 <div class="page-header"><div><h1 class="page-title">Daily sales reconciliation</h1>
-    <p class="text-muted mb-0">Compare Square source totals, the actual Fourth CSV and independently checked Square report totals. Nothing is uploaded.</p>
+    <p class="text-muted mb-0">Compare Square with the actual Fourth CSV. Green means the saved CSV reconciles; red means there is something to review. Nothing is uploaded.</p>
 </div></div>
 @if (Model.Stores == 0)
 {
@@ -28,7 +28,7 @@
                 <select asp-for="Input.Environment" class="form-control"><option>Production</option><option>Sandbox</option></select>
             </div>
         </div>
-        <p class="text-muted">Uses the configured trading-day cutover. For a closed day, add the Square Dashboard Transactions export to run all checks together. Open days are provisional.</p>
+        <p class="text-muted">Uses the store’s trading-day cutover. The Square API and CSV are compared automatically. Add the Square Dashboard Transactions export for an independent check. Open days are provisional.</p>
         <div class="form-group"><label for="transactions">Square Transactions export (optional)</label>
             <input class="form-control" type="file" id="transactions" name="transactions" accept=".csv,.tsv" /></div>
         <div class="form-check mb-3"><input type="checkbox" id="confirmScope" name="confirmScope" value="true" class="form-check-input" />
