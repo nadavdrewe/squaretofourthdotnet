@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using Microsoft.EntityFrameworkCore;
+using domain.pipeline.fourth.com.Models;
 using System.Linq;
 using domain.pipeline.fourth.com.Services.Square;
 using NUnit.Framework;
@@ -11,6 +13,38 @@ namespace tests.domain.pipelines.fourth.com.FourthSales;
 
 public sealed class SquareGroupSnapshotTests
 {
+    [TestCase(false, 5, 0)]
+    [TestCase(true, 5, 1)]
+    [TestCase(true, 6, 0)]
+    public async System.Threading.Tasks.Task BlankSkuMailIsScopedAndEscaped(bool enabled, int brand, int copies)
+    {
+        using var db = new FourthPipelineContext(new DbContextOptionsBuilder<FourthPipelineContext>()
+            .UseSqlite("Data Source=:memory:").Options);
+        db.Database.OpenConnection();
+        db.Database.EnsureCreated();
+        db.BlankSkuRecipients.Add(new() { Brand = new() { Id = 5, Active = true, Name = "Test" },
+            Email = "store@example.org", Enabled = enabled });
+        db.SaveChanges();
+        using var mail = new System.Net.Mail.MailMessage("alerts@example.org", "owner@example.org");
+        var alert = new PipelineFailureAlert { BrandId = brand, BrandName = "Test", StoreName = "Camden",
+            DataType = "Catalogue", Catalogue = new SquareGroupSnapshot(Guid.NewGuid(), ["Drinks"], 0, 1)
+            { MissingSkuExamples = ["Apple Juice <Large>"] } };
+        await BlankSkuEmail.ApplyAsync(mail, alert, db);
+        mail.To.Single().Address.ShouldBe("owner@example.org");
+        mail.CC.Count.ShouldBe(0);
+        mail.Bcc.Count.ShouldBe(copies);
+        using var reader = new StreamReader(mail.AlternateViews.Single().ContentStream);
+        var html = reader.ReadToEnd();
+        html.ShouldContain("Apple Juice &lt;Large&gt;");
+        html.ShouldContain("Drinks");
+        html.ShouldNotContain("store@example.org");
+        using var clean = new System.Net.Mail.MailMessage();
+        alert.Catalogue = alert.Catalogue with { MissingSkus = 0 };
+        await BlankSkuEmail.ApplyAsync(clean, alert, db);
+        clean.Bcc.Count.ShouldBe(0);
+        clean.AlternateViews.Count.ShouldBe(0);
+    }
+
     [Test]
     public void OnlyCountsSellableVariationsAtTheVerifiedStoreAndRespectsReportingCategory()
     {
@@ -38,6 +72,8 @@ public sealed class SquareGroupSnapshotTests
         snapshot.Groups.ShouldBe(new[] { "Food Extra" });
         snapshot.MissingGroups.ShouldBe(1);
         snapshot.MissingSkus.ShouldBe(1);
+        snapshot.AlertTitle.ShouldContain("Blank Square SKUs: 1");
+        snapshot.Describe(null).Split("Initial Square major groups")[0].ShouldContain("Apple Juice");
         snapshot.MissingSkuExamples.ShouldBe(new[] { "Apple Juice" });
         snapshot.Describe(null).ShouldContain("Apple Juice");
         var original = catalog.allItems.First().ItemData.Variations.First().AsItemVariation();

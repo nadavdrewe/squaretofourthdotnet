@@ -504,7 +504,7 @@ namespace squareservice.pipeline.fourth.com.Job
                             await _alertService.NotifySafelyAsync(new PipelineFailureAlert
                             {
                                 Scope = "Store", BrandName = brand.Name, StoreName = storeName,
-                                Status = "Square catalogue update", DataType = "Catalogue", Catalogue = snapshot,
+                                BrandId = brand.Id, Status = snapshot.AlertTitle, DataType = "Catalogue", Catalogue = snapshot,
                                 CorrelationId = jobCorrelationId
                             }, _logger);
                     }

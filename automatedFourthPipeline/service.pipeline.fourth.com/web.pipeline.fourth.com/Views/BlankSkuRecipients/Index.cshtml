@@ -1,0 +1,104 @@
+@model web.pipeline.fourth.com.Controllers.BlankSkuRecipientsController.Page
+@{ ViewData["Title"] = "Blank SKU alerts"; }
+<style>
+.sku-panel{max-width:950px;margin:auto}.sku-panel section{background:white;border:1px solid #dde2e8;border-radius:16px;padding:24px;margin:20px 0}
+.sku-panel h1,.sku-panel h2{color:#152035;letter-spacing:-.025em}.sku-panel h2{font-size:1.3rem}
+.sku-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sku-line input:not([type=hidden]),.sku-line select{flex:1;min-width:min(100%,240px);height:44px;border:1px solid #adb6c3;border-radius:8px;padding:0 12px}
+.sku-entry{border-top:1px solid #dde2e8;padding:18px 0}.sku-entry details{width:100%}
+.sku-entry summary{cursor:pointer;color:#1549a0}.sku-entry form{margin:0}.sku-entry details form{margin-top:12px}
+.sku-entry strong{flex:1;overflow-wrap:anywhere}.sku-state{font-weight:600;border-radius:20px;padding:5px 12px;background:#eff1f5;color:#435064}
+.sku-state.on{background:#dcf7e9;color:#075535}
+.sku-panel p{line-height:1.55;color:#46566c}
+.sku-panel .sku-note{padding:13px 16px;border-left:3px solid #2859ba;background:#eff5ff;color:#193b73;border-radius:4px}
+.sku-panel .sku-label{font-size:.76rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#275196}
+.sku-panel .sku-count{margin-left:auto;font-weight:600;font-size:.9rem}
+.sku-panel h2{margin:0;overflow-wrap:anywhere}
+.sku-panel .sku-line input:focus,.sku-panel select:focus,.sku-panel summary:focus-visible{outline:3px solid #3472da;outline-offset:2px}
+.sku-panel [hidden]{display:none!important}
+@@media(max-width:600px){
+ .sku-panel section{padding:16px;margin:14px 0}
+ .sku-panel .sku-line>:is(select,input:not([type=hidden]),strong){flex-basis:100%;width:100%;min-width:0}
+ .sku-panel .sku-line>.btn{width:100%}
+ .sku-entry form{margin-left:auto}
+ .sku-entry summary{padding:10px 0}
+ .sku-panel .sku-count{margin-left:0}
+}
+</style>
+<div class="sku-panel">
+<p class="sku-label">Clients / Catalogue notifications</p>
+<h1>Blank SKU alerts</h1>
+<p>Choose who gets a copy when the Square catalogue changes and sellable items have missing SKUs. Operations always receives the alert.</p>
+<section>
+<form method="get" asp-action="Index">
+<label for="sku-brand">Brand</label>
+<div class="sku-line">
+<select id="sku-brand" name="brandId" required data-current="@Model.Selected?.Id">
+<option value="">Choose a brand</option>
+@foreach (var brand in Model.Brands) {
+<option value="@brand.Id" selected="@(brand.Id == Model.Selected?.Id)">@brand.Name@(!brand.Active ? " (inactive)" : "")</option>
+}
+</select>
+<button class="btn btn-dark">View recipients</button>
+</div></form>
+<p class="sku-note mt-3 mb-0" id="sku-switch" role="status" hidden>Select <strong>View recipients</strong> to load this brand’s settings.</p>
+</section>
+<div id="sku-current">
+@if (Model.Selected is { } current) {
+@if (TempData["SkuError"] is string error) { <div class="alert alert-danger" role="alert">@error</div> }
+@if (TempData["SkuSuccess"] is string success) { <div class="alert alert-success" role="status">@success</div> }
+<section>
+<div class="sku-line mb-3"><h2>@current.Name</h2>
+<span class="sku-count">@Model.Recipients.Count(r => r.Enabled) enabled · @Model.Recipients.Length total</span></div>
+@if (current.Active && !Model.Recipients.Any(r => r.Enabled)) {
+<p class="sku-note">Operations only. No client recipients are enabled for this brand.</p>
+}
+@if (!current.Active) { <p>Delivery is paused while this brand is inactive.</p> }
+@if (Model.Recipients.Length == 0) { <p>No additional recipients yet.</p> }
+@foreach (var row in Model.Recipients) {
+<div class="sku-entry sku-line">
+<strong>@row.Email</strong>
+<span class="sku-state @(row.Enabled ? "on" : "")">@(row.Enabled ? "Enabled" : "Disabled")</span>
+<form method="post" asp-action="SetEnabled">
+<input type="hidden" name="brandId" value="@current.Id" />
+<input type="hidden" name="recipientId" value="@row.Id" />
+<input type="hidden" name="originalEmail" value="@row.Email" />
+<button class="btn btn-outline-dark" aria-label="@(row.Enabled ? "Disable" : "Enable") alerts for @row.Email" disabled="@(!current.Active && !row.Enabled)" name="enabled" value="@(row.Enabled ? "false" : "true")">@(row.Enabled ? "Disable" : "Enable")</button>
+</form>
+<details><summary>Edit address</summary>
+<form method="post" asp-action="Save" class="sku-line">
+<input type="hidden" name="brandId" value="@current.Id" />
+<input type="hidden" name="recipientId" value="@row.Id" />
+<input type="hidden" name="originalEmail" value="@row.Email" />
+<input aria-label="Email for @row.Email" type="email" required maxlength="254" name="email" value="@row.Email" />
+<button class="btn btn-dark">Save address</button>
+<small>Changing the address turns off alerts until you enable it again.</small>
+</form></details>
+</div>
+}
+</section>
+<section>
+<h2>Add recipient for @current.Name</h2>
+<p>New and changed addresses start disabled. Enabling an address won’t resend previous alerts.</p>
+<form method="post" asp-action="Save" class="sku-line">
+<input type="hidden" name="brandId" value="@current.Id" />
+<input type="email" name="email" aria-label="New recipient email" placeholder="name@example.com" maxlength="254" required />
+<button class="btn btn-dark">Add recipient</button>
+</form></section>
+}
+</div>
+</div>
+<script>
+(() => {
+    const selector = document.getElementById('sku-brand');
+    function syncBrand() {
+        const changed = selector.value !== (selector.dataset.current || '');
+        document.getElementById('sku-current').hidden = changed;
+        document.getElementById('sku-switch').hidden = !changed || !selector.value;
+    }
+    selector.addEventListener('input', syncBrand);
+    selector.addEventListener('change', syncBrand);
+    window.addEventListener('pageshow', syncBrand);
+    syncBrand();
+})();
+</script>

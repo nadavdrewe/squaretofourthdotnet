@@ -46,6 +46,35 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.ToTable("RevenueCenterCategoryMappings");
                 });
 
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.BlankSkuRecipient", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<bool>("Enabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BrandId", "Email")
+                        .IsUnique();
+
+                    b.ToTable("BlankSkuRecipients");
+                });
+
             modelBuilder.Entity("data.pipeline.fourth.com.Models.Brand", b =>
                 {
                     b.Property<int>("Id")
@@ -1624,6 +1653,17 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.HasOne("data.pipeline.fourth.com.Models.Configs.Store.FourthSalesApiStoreConfig", null)
                         .WithMany("RevenueCenterCategoryMappings")
                         .HasForeignKey("FourthSalesApiStoreConfigId");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.BlankSkuRecipient", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.Brand", "Brand")
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Brand");
                 });
 
             modelBuilder.Entity("data.pipeline.fourth.com.Models.BrandIntegration", b =>

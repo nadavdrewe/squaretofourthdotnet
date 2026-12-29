@@ -22,4 +22,15 @@ a.portal-whatsapp:focus-visible { outline: 3px solid #2067db; outline-offset: 3p
     .portal-whatsapp span { display: none; }
     body:has(.portal-whatsapp) { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
 }
+@media (max-width: 600px) {
+    body:has(.sku-panel) a.portal-whatsapp {
+        position: static;
+        display: flex;
+        width: fit-content;
+        margin: 16px auto;
+        padding: 14px 20px;
+    }
+    body:has(.sku-panel) .portal-whatsapp span { display: inline; }
+    .sku-panel button.btn { min-height: 44px; }
+}
 @media print { a.portal-whatsapp { display: none; } }

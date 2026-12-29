@@ -17,6 +17,7 @@ namespace domain.pipeline.fourth.com.Models
 
         public DbSet<Global> Globals { get; set; }
         public DbSet<Brand> Brands { get; set; }
+        public DbSet<BlankSkuRecipient> BlankSkuRecipients { get; set; }
         //Integrations
         public DbSet<BrandIntegration> BrandIntegrations { get; set; }
         public DbSet<Store> Stores { get; set; }
@@ -90,6 +91,13 @@ namespace domain.pipeline.fourth.com.Models
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<BlankSkuRecipient>(e =>
+            {
+                e.Property(x => x.Email).IsRequired().HasMaxLength(254);
+                e.Property(x => x.Enabled).HasDefaultValue(false);
+                e.HasIndex(x => new { x.BrandId, x.Email }).IsUnique();
+                e.HasOne(x => x.Brand).WithMany().HasForeignKey(x => x.BrandId);
+            });
             modelBuilder.Entity<PosSalesSubmissionTotal>().HasOne(x => x.Submission).WithOne()
                 .HasForeignKey<PosSalesSubmissionTotal>(x => x.SubmissionId).OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<BackupCredential>(e =>

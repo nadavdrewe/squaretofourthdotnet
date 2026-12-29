@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using domain.pipeline.fourth.com.Models;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System;
@@ -20,6 +22,7 @@ namespace squareservice.pipeline.fourth.com.Services
 
     public sealed class PipelineFailureAlert
     {
+        public int? BrandId { get; set; }
         public string Scope { get; set; }
         public string BrandName { get; set; }
         public string StoreName { get; set; }
@@ -118,7 +121,8 @@ namespace squareservice.pipeline.fourth.com.Services
 
     // Bounded, best-effort notification queue. The sales job never waits for SMTP.
     public sealed class PipelineAlertService(
-        IConfiguration configuration, ILogger<PipelineAlertService> logger, IPipelineAlertTransport transport)
+        IConfiguration configuration, ILogger<PipelineAlertService> logger, IPipelineAlertTransport transport,
+        IServiceScopeFactory scopes = null)
         : BackgroundService, IPipelineAlertService
     {
         private readonly Channel<PipelineFailureAlert> _queue = Channel.CreateBounded<PipelineFailureAlert>(
@@ -233,6 +237,21 @@ namespace squareservice.pipeline.fourth.com.Services
                     Body = BuildBody(alert),
                     IsBodyHtml = false
                 };
+                if (alert.Catalogue is { MissingSkus: > 0 })
+                {
+                    try
+                    {
+                        using var scope = scopes?.CreateScope();
+                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                        limit.CancelAfter(TimeSpan.FromSeconds(5));
+                        await BlankSkuEmail.ApplyAsync(message, alert, scope?.ServiceProvider.GetRequiredService<FourthPipelineContext>(), limit.Token);
+                    }
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                    {
+                        message.Bcc.Clear();
+                        logger.LogWarning("SKU recipient lookup failed ({Type}); sending to primary only.", ex.GetType().Name);
+                    }
+                }
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 deadline.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(section.GetValue("Smtp:TimeoutSeconds", 15), 1, 30)));
                 await transport.SendAsync(message, section, deadline.Token);

@@ -60,6 +60,9 @@ public sealed record SquareGroupSnapshot(Guid ScopeId, string[] Groups, int Miss
         MissingGroups == prior.MissingGroups && MissingSkus == prior.MissingSkus &&
         MissingSkuFingerprint == prior.MissingSkuFingerprint && Groups.SequenceEqual(prior.Groups, StringComparer.Ordinal);
 
+    public string AlertTitle => MissingSkus > 0
+        ? $"Blank Square SKUs: {MissingSkus} affected" : "Square catalogue update";
+
     public string Describe(SquareGroupSnapshot prior)
     {
         var lines = new StringBuilder();
@@ -71,6 +74,14 @@ public sealed record SquareGroupSnapshot(Guid ScopeId, string[] Groups, int Miss
             foreach (var name in names)
                 lines.AppendLine(" - " + new string(name.Select(c => char.IsControl(c) ? ' ' : c).ToArray()));
         }
+        if (MissingSkus > 0)
+        {
+            lines.AppendLine($"Please check {MissingSkus} sellable variation(s) with blank SKUs. Ask the store to confirm the correct SKUs in Square.");
+            List("Missing Square SKUs", MissingSkuExamples);
+            if (MissingSkus > MissingSkuExamples.Length)
+                lines.AppendLine($"Additional variations without a SKU: {MissingSkus - MissingSkuExamples.Length}.");
+            lines.AppendLine();
+        }
         if (prior == null) List("Initial Square major groups", Groups);
         else
         {
@@ -78,9 +89,6 @@ public sealed record SquareGroupSnapshot(Guid ScopeId, string[] Groups, int Miss
             List("No longer in the active Square catalogue", prior.Groups.Except(Groups, StringComparer.Ordinal));
         }
         lines.AppendLine($"Sellable variations without a resolved group: {MissingGroups}. Without a SKU: {MissingSkus}.");
-        List("Missing Square SKUs", MissingSkuExamples);
-        if (MissingSkus > MissingSkuExamples.Length)
-            lines.AppendLine($"Additional variations without a SKU: {MissingSkus - MissingSkuExamples.Length}.");
         lines.Append("Advisory only. Fourth and the customer own mappings. Notify Fourth of changes. This notice does not change delivery or confirm import.");
         return lines.ToString();
     }

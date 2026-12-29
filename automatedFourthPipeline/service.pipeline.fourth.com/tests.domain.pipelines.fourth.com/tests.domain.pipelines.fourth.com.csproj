@@ -39,6 +39,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="..\qa\fourth\OAuthEvidence\SalesReadCapture.cs" Link="FourthSales\SalesReadCapture.cs" />
+    <Compile Include="..\web.pipeline.fourth.com\Controllers\BlankSkuRecipientsController.cs" Link="FourthSales\BlankSkuRecipientsController.cs" />
     <Compile Include="..\web.pipeline.fourth.com\Controllers\OnboardingController.cs" Link="Onboarding\OnboardingController.cs" />
     <Compile Include="..\web.pipeline.fourth.com\Controllers\OauthLoginController.cs" Link="Onboarding\OauthLoginController.cs" />
     <Compile Include="..\web.pipeline.fourth.com\Controllers\OauthRedirectController.cs" Link="Onboarding\OauthRedirectController.cs" />
