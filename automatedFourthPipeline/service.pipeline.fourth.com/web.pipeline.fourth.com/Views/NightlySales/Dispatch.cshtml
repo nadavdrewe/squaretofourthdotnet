@@ -1,0 +1,82 @@
+@model NightlyFile
+@{ var r = Model.Receipt; var f = Model.File; ViewData["Title"] = "Dispatch " + r.Id; }
+<a class="back-link" asp-all-route-data="@Model.History.Routes" asp-action="Night" asp-route-storeId="@Model.Store.Id" asp-route-day="@r.Day.ToString("yyyy-MM-dd")">← Trading day</a>
+<section class="merchant-hero">
+    <div class="merchant-heading">
+        <div><p class="eyebrow">@r.Day.ToString("d MMM yyyy")</p><h1>Dispatch detail</h1></div>
+        <span class="badge @NightLabels.Tone(r)">@NightLabels.Receipt(r)</span>
+    </div>
+    <dl class="merchant-meta">
+        <div><dt>Brand</dt><dd>@Model.Brand.Name</dd></div>
+        <div><dt>Store</dt><dd>@Model.Store.Name</dd></div>
+    </dl>
+</section>
+<details class="merchant-panel dispatch-panel" open="@(f == null || NightLabels.Tone(r) == "attention")">
+    <summary>Delivery evidence · @r.Rows rows · @r.Site</summary>
+    <dl class="dispatch-data">
+        <div><dt>File</dt><dd>@r.Name · @r.Rows rows</dd></div>
+        <div><dt>Fourth site</dt><dd>@r.Site</dd></div>
+        <div><dt>Gateway result</dt><dd>@r.Status · HTTP @(r.Http?.ToString() ?? "—")</dd></div>
+        <div><dt>Trading window (UK)</dt><dd>@NightLabels.Time(Model.StartUtc) to @NightLabels.Time(Model.EndUtc) (exclusive)</dd></div>
+        <div><dt>Claimed</dt><dd>@NightLabels.Time(r.Claimed)</dd></div>
+        <div><dt>Outcome</dt><dd>@(r.Outcome is DateTime dt ? NightLabels.Time(dt) : "Not recorded")</dd></div>
+    </dl>
+    <p class="muted">A receipt confirms file delivery. Import into Fourth requires separate confirmation.</p>
+</details>
+@if(f == null){
+<div class="notice" role="status"><strong>Exact item detail unavailable.</strong> No readable stored CSV matched this dispatch’s evidence.</div>
+@if(Model.SavedTotals != null){
+    <p class="muted">Figures recorded at dispatch. Check the delivery status above for the outcome.</p>
+    <partial name="_Breakdown" model="Model.SavedTotals" />
+}
+}
+else {
+@if (Model.Check == null) {
+    <h2>Whole file</h2>
+    <div class="sales-kpis"><div><small>Net collected</small><strong>@NightLabels.Money(f.Tenders)</strong></div>
+    <div><small>Checks</small><strong>@f.Checks</strong></div>
+    <div><small>Refunds issued</small><strong>@NightLabels.Money(f.Breakdown.Returned)</strong></div>
+    <div><small>Item VAT after voids</small><strong>@NightLabels.Money(f.Vat)</strong></div></div>
+} else if (f.SelectedCheck is {} selected) {
+    <div class="report-title"><h2>Check @selected.Code</h2>
+        <a asp-all-route-data="@Model.History.Routes" asp-action="Dispatch" asp-route-id="@r.Id" asp-route-checkPage="@Model.CheckPage">Back to all checks</a>
+    </div>
+    <div class="sales-kpis">
+        <div><small>Net collected</small><strong>@NightLabels.Money(selected.Tenders)</strong><small>After refunds</small></div>
+        <div><small>Payments</small><strong>@NightLabels.Money(selected.Payments)</strong><small>Before refunds</small></div>
+        <div><small>Refunds issued</small><strong>@NightLabels.Money(selected.Refunds)</strong></div>
+        <div><small>Discounts</small><strong>@NightLabels.Money(selected.Discounts)</strong></div>
+    </div>
+    <p class="muted">Entire check · @selected.Items.ToString("0.#########") items sold · @NightLabels.Money(selected.Vat) item VAT after voids · @selected.Rows rows. Search only filters the rows below.</p>
+} else {
+    <p class="notice caution">This check is not in the file. <a asp-all-route-data="@Model.History.Routes" asp-action="Dispatch" asp-route-id="@r.Id">Show all checks</a></p>
+}
+<details open="@(Model.CheckPage > 1 || (Model.Check == null && Model.Search == null))"><summary>Checks in this file (@f.Checks)</summary>
+<div class="scroll"><table class="checks-list"><thead><tr><th>Check</th><th>Rows</th><th>Discounts</th><th>Refunds</th><th>Net collected</th></tr></thead><tbody>
+@foreach(var c in f.CheckList){<tr><td><a asp-all-route-data="@Model.History.Routes" asp-action="Dispatch" asp-route-id="@r.Id" asp-route-checkPage="@Model.CheckPage" asp-route-check="@c.Code">@c.Code</a></td><td data-field="Rows">@c.Rows</td>
+<td data-field="Discounts">@(c.Discounts == 0 ? "—" : NightLabels.Money(c.Discounts))</td>
+<td data-field="Refunds" class="@(c.Refunds > 0 ? "has-refund" : null)">@(c.Refunds == 0 ? "—" : NightLabels.Money(c.Refunds))</td>
+<td data-field="Net collected">@NightLabels.Money(c.Tenders)</td></tr>}</tbody></table></div>
+<nav class="pager">@if(Model.CheckPage>1){<a asp-all-route-data="@Model.History.Routes" asp-route-id="@r.Id" asp-route-checkPage="@(Model.CheckPage-1)" asp-route-check="@Model.Check" asp-route-search="@Model.Search">Previous checks</a>}
+@if((long)Model.CheckPage*40 < f.CheckMatches){<a asp-all-route-data="@Model.History.Routes" asp-route-id="@r.Id" asp-route-checkPage="@(Model.CheckPage+1)" asp-route-check="@Model.Check" asp-route-search="@Model.Search">More checks</a>}</nav></details>
+<section class="merchant-panel">
+<h2>@(Model.Check == null ? "File rows" : "Check rows")</h2>
+<form method="get" class="filters">@foreach(var q in Model.History.Routes){<input type="hidden" name="@q.Key" value="@q.Value" />}<input type="hidden" name="id" value="@r.Id" /><input type="hidden" name="check" value="@Model.Check" /><input type="hidden" name="checkPage" value="@Model.CheckPage" /><label>Find a row<input name="search" value="@Model.Search" maxlength="255" placeholder="Item, PLU, receipt or transaction" /></label><button>Search</button>
+<a asp-all-route-data="@Model.History.Routes" asp-action="Dispatch" asp-route-id="@r.Id">Clear filters</a></form>
+@if(f.Matches == 0){
+    <p class="notice">No matching rows. Try a different search or clear the filters.</p>
+} else {
+<p>@f.Matches matching @(f.Matches == 1 ? "row" : "rows"). Expand a row for identifiers and amounts as written in the CSV.</p>
+<div class="scroll"><table class="file-rows"><thead><tr><th>Row / type</th><th>Check</th><th>Item / tender</th><th>Qty</th><th>Price paid</th><th>VAT</th><th>Tender</th></tr></thead><tbody>
+@foreach(var v in f.Items) {
+<tr><td><details><summary>#@v.Number · @v.Type</summary><dl><dt>Transaction</dt><dd>@v.Transaction</dd><dt>Time</dt><dd>@v.Time</dd><dt>Receipt</dt><dd>@v.Receipt</dd>
+<dt>PLU</dt><dd>@v.Plu</dd><dt>List price</dt><dd>@v.ListPrice</dd><dt>Deduction</dt><dd>@v.Deduction</dd>
+<dt>Major / family groups</dt><dd>@v.Major / @v.Family</dd></dl></details></td>
+<td data-field="Check"><a asp-all-route-data="@Model.History.Routes" asp-route-id="@r.Id" asp-route-check="@v.Check">@v.Check</a></td><td data-field="Item / tender">@v.Description @v.Method</td><td data-field="Qty">@v.Qty</td><td data-field="Price paid">@v.Paid</td><td data-field="VAT">@v.Tax</td><td data-field="Tender">@v.Tender</td></tr>
+}</tbody></table></div>
+<nav class="pager">@if(f.Page>1){<a asp-all-route-data="@Model.History.Routes" asp-route-id="@r.Id" asp-route-check="@Model.Check" asp-route-search="@Model.Search" asp-route-checkPage="@Model.CheckPage" asp-route-page="@(f.Page-1)">Previous rows</a>}
+@if((long)f.Page*40 < f.Matches){<a asp-all-route-data="@Model.History.Routes" asp-route-id="@r.Id" asp-route-check="@Model.Check" asp-route-search="@Model.Search" asp-route-checkPage="@Model.CheckPage" asp-route-page="@(f.Page+1)">More rows</a>}</nav>
+}
+</section>
+<details><summary>File verification</summary><p class="wrap">The archived UTF-8 bytes, SHA-256, row count, site and trading date match the dispatch. SHA-256: <code>@Model.Hash</code></p></details>
+}

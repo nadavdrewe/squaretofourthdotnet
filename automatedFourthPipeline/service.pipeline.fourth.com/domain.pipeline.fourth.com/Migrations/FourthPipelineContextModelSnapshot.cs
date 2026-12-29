@@ -480,6 +480,9 @@ namespace domain.pipeline.fourth.com.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -498,6 +501,9 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.Property<bool>("IncludeAttendance")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IncludeInventory")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime?>("RedeemedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -505,6 +511,9 @@ namespace domain.pipeline.fourth.com.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("ReplacesCredentialId")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("RevokedAtUtc")
                         .HasColumnType("datetime2");
@@ -1110,6 +1119,89 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.ToTable("PosSalesSubmissions");
                 });
 
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosSalesSubmissionTotal", b =>
+                {
+                    b.Property<int>("SubmissionId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BrandId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CapturedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("Charges")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<int>("Checks")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Collected")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<decimal>("Discounts")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<string>("FourthSiteCode")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<decimal>("ItemPaid")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<decimal>("ItemTax")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<decimal>("Items")
+                        .HasColumnType("decimal(28,9)");
+
+                    b.Property<int>("Orders")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PayloadSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PaymentMethodsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Payments")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Refunds")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Returned")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<string>("SquareLocationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("StoreId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("StoreIntegrationId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Tips")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.Property<DateOnly>("TradingDate")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("VoidTax")
+                        .HasColumnType("decimal(19,2)");
+
+                    b.HasKey("SubmissionId");
+
+                    b.ToTable("PosSalesSubmissionTotals");
+                });
+
             modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceCheckpoint", b =>
                 {
                     b.Property<int>("Id")
@@ -1453,6 +1545,9 @@ namespace domain.pipeline.fourth.com.Migrations
                     b.Property<string>("Name")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateOnly?>("PlannedGoLiveDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("Timezone")
                         .HasColumnType("nvarchar(max)");
 
@@ -1689,6 +1784,17 @@ namespace domain.pipeline.fourth.com.Migrations
                         .IsRequired();
 
                     b.Navigation("StoreIntegration");
+                });
+
+            modelBuilder.Entity("data.pipeline.fourth.com.Models.PosSalesSubmissionTotal", b =>
+                {
+                    b.HasOne("data.pipeline.fourth.com.Models.PosSalesSubmission", "Submission")
+                        .WithOne()
+                        .HasForeignKey("data.pipeline.fourth.com.Models.PosSalesSubmissionTotal", "SubmissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Submission");
                 });
 
             modelBuilder.Entity("data.pipeline.fourth.com.Models.SquareAttendanceCheckpoint", b =>

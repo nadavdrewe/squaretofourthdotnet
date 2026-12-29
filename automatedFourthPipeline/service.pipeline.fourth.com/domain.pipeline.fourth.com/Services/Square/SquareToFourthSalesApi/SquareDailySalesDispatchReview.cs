@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -22,7 +23,7 @@ namespace domain.pipeline.fourth.com.Services.Square
             var run = await db.PipelineRunRecords.AsNoTracking().Where(x => x.DataType == Kind && x.BrandId == brandId &&
                 x.StoreIntegrationId == storeIntegrationId && x.SquareLocationId == location && x.FourthLocationCode == fourthSite &&
                 x.PeriodStartUtc == startUtc && x.PeriodEndUtc == endUtc).OrderByDescending(x => x.Id)
-                .Select(x => new { x.Id, x.Status }).FirstOrDefaultAsync(ct);
+                .Select(x => new { x.Id, x.Status, x.RowCount }).FirstOrDefaultAsync(ct);
             if (run?.Status != "Preview" || string.IsNullOrWhiteSpace(mappingHash) || string.IsNullOrWhiteSpace(payloadHash)) return false;
             var evidence = db.PipelineEventLogs.AsNoTracking().Where(x => x.PipelineRunRecordId == run.Id && x.BrandId == brandId &&
                 x.StoreIntegrationId == storeIntegrationId && x.DataType == Kind && x.SquareLocationId == location &&
@@ -30,55 +31,54 @@ namespace domain.pipeline.fourth.com.Services.Square
             var snapshots = await evidence.Where(x => x.EventType == SnapshotEvent)
                 .Select(x => x.DetailsJson).Take(2).ToListAsync(ct);
             if (snapshots.Count != 1 || snapshots[0] == null) return false;
-            var comparison = await evidence.Where(x => x.EventType == ComparisonEvent).OrderByDescending(x => x.Id)
-                .Select(x => x.DetailsJson).FirstOrDefaultAsync(ct);
-            if (comparison == null) return false;
-            var dashboard = await evidence.Where(x => x.EventType == DashboardEvent).OrderByDescending(x => x.Id)
-                .Select(x => new { x.DetailsJson }).FirstOrDefaultAsync(ct);
+            return IsMatchingApiSnapshot(snapshots[0], run.RowCount, mappingHash, payloadHash);
+        }
+
+        public static bool IsMatchingApiSnapshot(string json, int rows, string mappingHash, string payloadHash)
+        {
+            if (string.IsNullOrWhiteSpace(json) || string.IsNullOrWhiteSpace(mappingHash) ||
+                string.IsNullOrWhiteSpace(payloadHash) || rows <= 0) return false;
             try
             {
-                using var saved = JsonDocument.Parse(snapshots[0]);
-                using var review = JsonDocument.Parse(comparison);
+                using var saved = JsonDocument.Parse(json);
                 return Text(saved.RootElement, "Environment") == "Production" && Bool(saved.RootElement, "Provisional", false) &&
                     Text(saved.RootElement, "MappingSha256") == mappingHash && Text(saved.RootElement, "PayloadSha256") == payloadHash &&
                     saved.RootElement.TryGetProperty("Holds", out var holds) && holds.ValueKind == JsonValueKind.Array && holds.GetArrayLength() == 0 &&
-                    Bool(review.RootElement, "Matches", true) && Text(review.RootElement, "PayloadSha256") == payloadHash &&
-                    MeasuresMatch(saved.RootElement, review.RootElement) &&
-                    (dashboard == null || DashboardMatches(dashboard.DetailsJson, payloadHash));
+                    saved.RootElement.TryGetProperty("Evidence", out var evidence) &&
+                    evidence.ValueKind == JsonValueKind.Object && HasZeroIssueCounts(evidence) &&
+                    evidence.TryGetProperty("Examples", out var examples) && examples.ValueKind == JsonValueKind.Array &&
+                    examples.GetArrayLength() == 0 && HasMatchingMeasures(evidence);
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return false; }
         }
+        private static bool HasZeroIssueCounts(JsonElement evidence) =>
+            new[] { "RawIssueCount", "CsvRefundIssueCount" }.All(name =>
+                evidence.TryGetProperty(name, out var count) && count.ValueKind == JsonValueKind.Number &&
+                count.TryGetInt32(out var n) && n == 0);
 
-        private static bool DashboardMatches(string json, string payloadHash)
+        // Check the persisted contract directly: neither an absent amount nor a legacy
+        // dashboard/manual review can act as evidence of an exact API-to-CSV match.
+        private static bool HasMatchingMeasures(JsonElement evidence)
         {
-            if (string.IsNullOrWhiteSpace(json)) return false;
-            using var result = JsonDocument.Parse(json);
-            var root = result.RootElement;
-            return Text(root, "PayloadSha256") == payloadHash && string.IsNullOrWhiteSpace(Text(root, "Failure")) &&
-                Amount(root, "UnexplainedNet", out var residual) && residual == 0 &&
-                root.TryGetProperty("Comparison", out var comparison) && comparison.ValueKind == JsonValueKind.Object && Bool(comparison, "Matched", true) &&
-                Amount(comparison, "MismatchCount", out var mismatches) && mismatches == 0;
-        }
-
-        private static bool MeasuresMatch(JsonElement snapshot, JsonElement review)
-        {
-            if (!snapshot.TryGetProperty("Evidence", out var evidence) || !evidence.TryGetProperty("Measures", out var source) ||
-                source.ValueKind != JsonValueKind.Array || !review.TryGetProperty("Measures", out var report) ||
-                report.ValueKind != JsonValueKind.Array || report.GetArrayLength() != 4) return false;
-            foreach (var key in new[] { "checks", "tenders", "refunds", "captured" })
+            if (!evidence.TryGetProperty("Measures", out var measures) || measures.ValueKind != JsonValueKind.Array)
+                return false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var compared = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var measure in measures.EnumerateArray())
             {
-                var saved = source.EnumerateArray().Where(x => Text(x, "Key") == key).Take(2).ToArray();
-                var independent = report.EnumerateArray().Where(x => Text(x, "Key") == key).Take(2).ToArray();
-                if (saved.Length != 1 || independent.Length != 1 ||
-                    !Amount(saved[0], "Square", out var expected) || !Amount(independent[0], "SquareReport", out var actual) ||
-                    !Amount(independent[0], "Pulled", out var pulled) || pulled != expected || actual != expected) return false;
+                if (measure.ValueKind != JsonValueKind.Object) return false;
+                var key = Text(measure, "Key");
+                if (string.IsNullOrWhiteSpace(key) || !seen.Add(key) ||
+                    !measure.TryGetProperty("Square", out var square) || square.ValueKind != JsonValueKind.Number ||
+                    !square.TryGetDecimal(out var source) || !measure.TryGetProperty("Fourth", out var fourth)) return false;
+                if (fourth.ValueKind == JsonValueKind.Null) continue; // Some totals use a different clock.
+                if (fourth.ValueKind != JsonValueKind.Number || !fourth.TryGetDecimal(out var csv) ||
+                    csv != source || (key == "checks" && source <= 0)) return false;
+                compared.Add(key);
             }
-            return true;
-        }
-        private static bool Amount(JsonElement e, string name, out decimal amount)
-        {
-            amount = default;
-            return e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out amount);
+            string[] required = ["checks", "gross", "discounts", "net-items", "item-tax", "check-total", "tips",
+                "service-charges", "tender-count", "tenders", "refund-count", "refunds", "net-tenders"];
+            return compared.IsSupersetOf(required);
         }
         private static string Text(JsonElement e, string name) =>
             e.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

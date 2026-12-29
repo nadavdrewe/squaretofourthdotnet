@@ -14,6 +14,15 @@
 <p>Send the public connection page and code privately to the person who can approve access in Square. They do not get a portal account or change the integration configuration.</p>
 @if (ViewData["BrandActive"] is true)
 {
+    @if (ViewData["CanUpgradeInventory"] is true)
+    {
+        <form asp-action="IssueInventoryUpgrade" method="post" asp-antiforgery="true" class="mb-4">
+            <input asp-for="BrandId" type="hidden" id="inventory-upgrade-brand" />
+            <h2>Add inventory read to the existing Square connection</h2>
+            <p>Square will ask the same merchant to approve read-only access for refund stock checks. Issuing this code does not disconnect sales or change any stock.</p>
+            <button type="submit" class="btn btn-primary">Generate inventory consent code</button>
+        </form>
+    }
     <form asp-action="Issue" method="post" asp-antiforgery="true" class="mb-4">
         <div asp-validation-summary="All" class="text-danger"></div>
         <input asp-for="BrandId" type="hidden" />
@@ -34,6 +43,7 @@
                 <option value="true">POS sales and worked hours (timecards)</option>
             </select>
             <span asp-validation-for="IncludeAttendance" class="text-danger"></span>
+            <small>New production connections include read-only inventory for refund stock checks. No stock is changed.</small>
         </div>
         <button type="submit" class="btn btn-primary">Generate one-time code</button>
         <p class="mt-2">The code is valid for @shared.pipeline.fourth.com.CustomerInvitationLifetime.MinimumHours hours and can connect Square once. An interrupted sign-in can be retried after 10 minutes with the same unexpired code. Issuing a new code cancels any previous unfinished attempt on this integration.</p>
@@ -53,9 +63,9 @@ else
         {
             <tr>
                 <td>@invite.ExpiresAtUtc.ToString("u")</td>
-                <td>@(invite.RevokedAtUtc != null ? "Cancelled" : invite.RedeemedAtUtc != null ? "Sign-in started — check Merchant status for completion" : invite.ExpiresAtUtc <= DateTime.UtcNow ? "Expired" : "Ready")</td>
+                <td>@(invite.CompletedAtUtc != null ? "Connected" : invite.RevokedAtUtc != null ? "Cancelled" : invite.ExpiresAtUtc <= DateTime.UtcNow ? "Expired" : invite.RedeemedAtUtc != null ? "Sign-in started" : "Ready")</td>
                 <td>
-                    @if (invite.RevokedAtUtc == null)
+                    @if (invite.RevokedAtUtc == null && invite.CompletedAtUtc == null)
                     {
                         <form asp-action="Revoke" method="post" asp-antiforgery="true">
                             <input type="hidden" name="brandId" value="@Model.BrandId" />

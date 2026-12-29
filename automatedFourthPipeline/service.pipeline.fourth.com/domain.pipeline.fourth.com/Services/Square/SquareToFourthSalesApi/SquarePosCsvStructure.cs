@@ -13,6 +13,16 @@ namespace domain.pipeline.fourth.com.Services.Square
     /// <summary>Validate structural invariants on the emitted CSV, independently of Square money reconciliation.</summary>
     public static class SquarePosCsvStructure
     {
+        public const string MissingProductCode = "MissingProductCode";
+
+        public static string ProductLabel(string description) => string.IsNullOrWhiteSpace(description)
+            ? "(unnamed item)"
+            : new string(description.Take(100).Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim();
+
+        public static bool NeedsCode(string type) => type == TransactionTypeCodes.SALES_ITEM ||
+            type == TransactionTypeCodes.DISC_ITEM || type == TransactionTypeCodes.MODIFIER_ITEM ||
+            type == TransactionTypeCodes.VOID_ITEM || type == TransactionTypeCodes.VOID_ERROR;
+
         public static IReadOnlyList<string> Check(byte[] bytes) => Check(bytes, refundOnly: false);
 
         public static IReadOnlyList<string> CheckRefundOnly(byte[] bytes) => Check(bytes, refundOnly: true);
@@ -41,6 +51,7 @@ namespace domain.pipeline.fourth.com.Services.Square
                     return new[] { "CsvHeaders" };
 
                 var holds = new SortedSet<string>(StringComparer.Ordinal);
+                var hasPlu = headers.Contains("SalesItemPLU", StringComparer.Ordinal);
                 var ids = new HashSet<string>(StringComparer.Ordinal);
                 var checks = new Dictionary<string, (int LastActivity, bool Closed)>(StringComparer.Ordinal);
                 var refunds = new Dictionary<string, (int Voids, int Tenders)>(StringComparer.Ordinal);
@@ -55,6 +66,8 @@ namespace domain.pipeline.fourth.com.Services.Square
                         DateTimeStyles.None, out _)) holds.Add("RowTime");
 
                     var type = csv.GetField("TransactionTypeCode");
+                    if (NeedsCode(type) && (!hasPlu || string.IsNullOrWhiteSpace(csv.GetField("SalesItemPLU"))))
+                        holds.Add(MissingProductCode);
                     var check = csv.GetField("CheckCode");
                     if (string.IsNullOrWhiteSpace(check)) { holds.Add("CheckStructure"); continue; }
                     if (refundOnly)

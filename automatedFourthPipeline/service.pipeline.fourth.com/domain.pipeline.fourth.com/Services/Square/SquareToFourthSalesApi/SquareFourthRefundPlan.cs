@@ -10,7 +10,8 @@ namespace domain.pipeline.fourth.com.Services.Square
     // Trusted evidence from a scoped inventory read or an explicitly reviewed POS return,
     // not a timestamp match or an inference from a missing adjustment.
     public sealed record SquareRefundStockMovement(string AdjustmentId, string RefundId, string LocationId,
-        string VariationId, string FromState, string ToState, decimal Quantity);
+        string VariationId, string FromState, string ToState, decimal Quantity, string CreatedAt = null,
+        string Reason = null, string SourceRefundId = null);
     public sealed record SquareRefundSkipRestockEvidence(string RefundId, string LocationId, string OriginalLineUid);
     public sealed record SquareFourthRefundLine(string OriginalLineUid, string TransactionTypeCode, decimal Quantity,
         long PaidPence, long? TaxPence);
@@ -24,6 +25,51 @@ namespace domain.pipeline.fourth.com.Services.Square
     /// </summary>
     public static class SquareFourthRefundPlan
     {
+        // Square Retail does not supply a Skip Restock flag. A positive, settled return
+        // adjustment is required; a missing adjustment or an unchanged count proves nothing.
+        internal static IReadOnlyList<SquareRefundSkipRestockEvidence> ConfirmStock(
+            PaymentRefund refund, Order original, Order returned, DateTimeOffset checkedAt,
+            IReadOnlyList<SquareRefundStockMovement> first, IReadOnlyList<SquareRefundStockMovement> second)
+        {
+            var items = returned.Returns.SelectMany(r => r.ReturnLineItems ?? []).ToArray();
+            Require(first is { Count: > 0 } && second != null && second.All(m => m != null) &&
+                first.All(m => m != null && !string.IsNullOrWhiteSpace(m.AdjustmentId) &&
+                    m.RefundId == refund.Id && m.LocationId == refund.LocationId &&
+                    (m.Reason == null || m.Reason == "RETURNED" && m.ToState == "IN_STOCK") &&
+                    items.Count(i => i.CatalogObjectId == m.VariationId) == 1) &&
+                first.Select(m => m.AdjustmentId).Distinct(StringComparer.Ordinal).Count() == first.Count &&
+                first.OrderBy(m => m.AdjustmentId, StringComparer.Ordinal).SequenceEqual(
+                    second.OrderBy(m => m.AdjustmentId, StringComparer.Ordinal)),
+                "Inventory evidence is missing, duplicated, out of scope or changed between reads.");
+
+            var skips = new List<SquareRefundSkipRestockEvidence>();
+            foreach (var item in items)
+            {
+                var id = item.CatalogObjectId;
+                var quantity = Quantity(item.Quantity);
+                var moves = first.Where(m => m.VariationId == id).ToArray();
+                Require(!string.IsNullOrWhiteSpace(id) && (original.LineItems ?? []).Count(l => l.CatalogObjectId == id) == 1 &&
+                    moves.Length is 1 or 2 && moves.All(m => m.Quantity == quantity),
+                    "Inventory quantity or variation is ambiguous.");
+                var returnedUnits = moves.Where(m => m.FromState == "SOLD" && m.ToState == "RETURNED_BY_CUSTOMER").ToArray();
+                var stockIn = moves.Where(m => m.ToState == "IN_STOCK").ToArray();
+                if (stockIn.Length == 1)
+                {
+                    Require(moves.Length == 1 || returnedUnits.Length == 1 && stockIn[0].FromState == "RETURNED_BY_CUSTOMER",
+                        "Stock-in conflicts with another adjustment.");
+                    continue; // Build also validates the positive stock-in and the original line.
+                }
+                var settledBefore = checkedAt.AddMinutes(-30);
+                Require(moves.Length == 1 && returnedUnits.Length == 1 &&
+                    Instant(refund.UpdatedAt) <= settledBefore &&
+                    SquareDailySalesAudit.TrySquareInstant(returnedUnits[0].CreatedAt, out var received) &&
+                    received >= Instant(refund.CreatedAt).AddDays(-1) && received <= settledBefore,
+                    "A unique settled customer return is required to infer no restock.");
+                skips.Add(new(refund.Id, refund.LocationId, item.SourceLineItemUid));
+            }
+            return skips;
+        }
+
         public static SquareFourthRefundPreview Build(string locationId, SquareSalesTradingClock clock, PaymentRefund refund,
             Payment payment, Order original, Order returned, IReadOnlyList<SquareRefundStockMovement> movements,
             IReadOnlyList<SquareRefundSkipRestockEvidence> skipRestock)
@@ -95,9 +141,20 @@ namespace domain.pipeline.fourth.com.Services.Square
                 foreach (var i in order.Take(checked((int)(refundPence - amounts.Sum())))) amounts[i]++;
                 Require(amounts.Zip(weights).All(pair => pair.Second == 0 ? pair.First == 0 :
                     pair.First > 0 && pair.First <= pair.Second), "Refund cannot allocate a negative penny to every paid item.");
-                // A genuinely free line has no paid value to reverse. Null VAT stays unapproved.
+                // Reverse the VAT actually included in each paid line. Round the aggregate
+                // once, then allocate residual pennies deterministically across taxable lines.
+                var shares = sale.Select((line, i) =>
+                {
+                    var tax = ReadMoney(line.TotalTaxMoney);
+                    Require(tax <= weights[i], "Original VAT exceeds the paid amount.");
+                    return weights[i] == 0 ? 0m : (decimal)tax * amounts[i] / weights[i];
+                }).ToArray();
+                var taxes = shares.Select(x => (long)decimal.Floor(x)).ToArray();
+                var pennies = (int)(decimal.Round(shares.Sum(), 0, MidpointRounding.AwayFromZero) - taxes.Sum());
+                foreach (var i in Enumerable.Range(0, sale.Length).OrderByDescending(i => shares[i] - taxes[i])
+                    .ThenBy(i => sale[i].Uid, StringComparer.Ordinal).Take(pennies)) taxes[i]++;
                 return Enumerable.Range(0, sale.Length).Where(i => amounts[i] > 0)
-                    .Select(i => new SquareFourthRefundLine(sale[i].Uid, "VOID_ERROR", 0, -amounts[i], null)).ToArray();
+                    .Select(i => new SquareFourthRefundLine(sale[i].Uid, "VOID_ERROR", 0, -amounts[i], -taxes[i])).ToArray();
             }
 
             SquareFourthRefundLine[] Itemised()

@@ -10,7 +10,7 @@
     }
   },
   "SquareToFourthSales": {
-    "CronExpression": "0 0 11 * * ?",
+    "CronExpression": "0 30 4 * * ?",
     "CsvOutputDirectory": "C:\\FourthPipeline\\SquareToFourthSales",
     "UploadToFourth": false
   },
@@ -26,12 +26,14 @@
   "PipelineAlerts": {
     "Enabled": false,
     "ToAddress": "nadavdrewe@gmail.com",
-    "FromAddress": "",
+    "FromAddress": "nadavdrewe@gmail.com",
+    "AlertOnZeroSales": true,
     "Smtp": {
-      "Host": "",
+      "Host": "smtp.gmail.com",
       "Port": 587,
       "EnableSsl": true,
-      "Username": "",
+      "TimeoutSeconds": 15,
+      "Username": "nadavdrewe@gmail.com",
       "Password": "",
       "UseDefaultCredentials": false
     }

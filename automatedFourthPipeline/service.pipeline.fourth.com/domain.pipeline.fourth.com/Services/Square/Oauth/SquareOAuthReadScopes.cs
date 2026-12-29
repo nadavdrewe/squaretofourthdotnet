@@ -8,7 +8,7 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
 
     public static class SquareOAuthReadScopes
     {
-        private const string Timecards = "TIMECARDS_READ";
+        public const string Timecards = "TIMECARDS_READ";
         public const string Inventory = "INVENTORY_READ";
         private static readonly string[] Sales =
             ["MERCHANT_PROFILE_READ", "ORDERS_READ", "PAYMENTS_READ", "ITEMS_READ", "EMPLOYEES_READ"];

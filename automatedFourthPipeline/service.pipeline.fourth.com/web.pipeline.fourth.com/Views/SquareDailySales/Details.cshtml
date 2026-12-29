@@ -50,11 +50,15 @@
         <strong>No sales — nothing to send for this trading day.</strong>
     }
     @if (Model.Snapshot.Holds.Count > 0) { <div>@string.Join(", ", Model.Snapshot.Holds)</div> }
+    @if (Model.Snapshot.IncludesDailyRefunds || amounts.Any(m => m.Key == "refund-vat"))
+    {
+        <div>Combined file: sales and refunds issued on this trading day. Each refund has its own check and negative tender.</div>
+    }
     <div>Scope: @Model.Run.StartUtc.ToString("yyyy-MM-dd HH:mm:ss") to @Model.Run.EndUtc.ToString("yyyy-MM-dd HH:mm:ss") UTC (end exclusive); @Model.Snapshot.TimeZone, @Model.Snapshot.Cutover local cutover.</div>
 </div>
 @if (!independentMismatch && dashboardError == null && report == null && newest?.Matches != true)
 {
-    <p class="text-muted">No independent Square report has been matched. The status above compares the Square API with the saved CSV.</p>
+    <p class="text-muted">The status above compares the Square API with the saved CSV. A separate Square report is optional.</p>
 }
 <p><strong>Exact CSV SHA-256:</strong> <code style="overflow-wrap:anywhere">@Model.Snapshot.PayloadSha256</code> · @Model.Run.Rows rows
     <a class="btn btn-sm ml-2 @(Model.HoldDownload ? "btn-outline-danger" : "btn-outline-primary")"
@@ -170,7 +174,7 @@ else
         <div class="form-group"><label for="Reference">Square report reference and filters</label>
             <input id="Reference" name="Reference" class="form-control" maxlength="240" required placeholder="Export name or report reference; location, date, business hours and tender filters" /></div>
         <div class="form-row">
-            <div class="col form-group"><label for="Checks">Completed checks</label><input id="Checks" name="Checks" type="number" min="0" step="1" class="form-control" required /></div>
+            <div class="col form-group"><label for="Checks">Completed sales (exclude refund checks)</label><input id="Checks" name="Checks" type="number" min="0" step="1" class="form-control" required /></div>
             <div class="col form-group"><label for="Tenders">Tenders before refunds (£)</label><input id="Tenders" name="Tenders" type="number" min="0" step="0.01" class="form-control" required /></div>
             <div class="col form-group"><label for="Refunds">Completed refunds (£)</label><input id="Refunds" name="Refunds" type="number" min="0" step="0.01" class="form-control" required /></div>
             <div class="col form-group"><label for="Captured">Completed payments created in the window, before refunds (£)</label><input id="Captured" name="Captured" type="number" min="0" step="0.01" class="form-control" required /></div>

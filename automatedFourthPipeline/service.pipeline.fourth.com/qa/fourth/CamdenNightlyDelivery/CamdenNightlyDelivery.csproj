@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+    <PackageReference Include="Square" Version="43.0.0" />
+    <PackageReference Include="CsvHelper" Version="33.0.1" />
+    <Reference Include="$(WorkerReferenceDirectory)/domain.pipeline.fourth.com.dll" />
+    <Reference Include="$(WorkerReferenceDirectory)/data.pipeline.fourth.com.dll" />
+    <Reference Include="$(WorkerReferenceDirectory)/com.fourth.pipeline.pos.dll" />
+    <Reference Include="$(WorkerReferenceDirectory)/shared.pipeline.fouth.com.dll" />
+    <Reference Include="$(WorkerReferenceDirectory)/square.pipeline.fourth.com.dll" />
+  </ItemGroup>
+</Project>

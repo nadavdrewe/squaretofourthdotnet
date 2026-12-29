@@ -64,14 +64,14 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 PosGatewayTestPreflight.CheckAsync(db, scopedRequest with { BrandId = 1 }, key));
             await Should.ThrowAsync<SquareWorkerProbeRejectedException>(() =>
                 PosGatewayTestPreflight.CheckAsync(db, new PosGatewayTestRequest(1, 1, null), key));
-            const string Header = "SiteLocationCode,TradingDate,RevenueCentreCode,TransactionTypeCode,MajorGroupDesc,FamilyGroupDesc,UnitId,TenderTypeCode,TenderAmount,TransactionId,CheckCode,Time,RecordActivityCode,TransactionStartEnd,Currency,PricePaid\r\n";
-            const string Sales = "001,2026-04-18,02,TAB_OPEN,,,,,0,t1,c1,09:00:01,1,1,,0\r\n" +
-                "001,2026-04-18,02,SALES_ITEM,Food,Bagels,,,0,t2,c1,09:00:02,2,0,GBP,5\r\n" +
-                "001,2026-04-18,02,MODIFIER_ITEM,Food,Bagels,,,0,t3,c1,09:00:03,3,0,GBP,1\r\n" +
-                "001,2026-04-18,02,SERVICE_CHARGE,Hospitality,Hospitality,,,0.60,t4,c1,09:00:04,4,0,GBP,0\r\n" +
-                "001,2026-04-18,02,TENDER,,,,CARD,4,t5,c1,09:00:05,5,0,GBP,0\r\n" +
-                "001,2026-04-18,02,TENDER,,,,CASH,2.60,t6,c1,09:00:06,6,0,GBP,0\r\n" +
-                "001,2026-04-18,02,TAB_CLOSE,,,,,6,t7,c1,09:00:07,7,2,GBP,6\r\n";
+            const string Header = "SiteLocationCode,TradingDate,RevenueCentreCode,TransactionTypeCode,MajorGroupDesc,FamilyGroupDesc,UnitId,TenderTypeCode,TenderAmount,TransactionId,CheckCode,Time,RecordActivityCode,TransactionStartEnd,Currency,PricePaid,SalesItemPLU\r\n";
+            const string Sales = "001,2026-04-18,02,TAB_OPEN,,,,,0,t1,c1,09:00:01,1,1,,0,\r\n" +
+                "001,2026-04-18,02,SALES_ITEM,Food,Bagels,,,0,t2,c1,09:00:02,2,0,GBP,5,BAGEL1\r\n" +
+                "001,2026-04-18,02,MODIFIER_ITEM,Food,Bagels,,,0,t3,c1,09:00:03,3,0,GBP,1,EXTRA1\r\n" +
+                "001,2026-04-18,02,SERVICE_CHARGE,Hospitality,Hospitality,,,0.60,t4,c1,09:00:04,4,0,GBP,0,FEE\r\n" +
+                "001,2026-04-18,02,TENDER,,,,CARD,4,t5,c1,09:00:05,5,0,GBP,0,\r\n" +
+                "001,2026-04-18,02,TENDER,,,,CASH,2.60,t6,c1,09:00:06,6,0,GBP,0,\r\n" +
+                "001,2026-04-18,02,TAB_CLOSE,,,,,6,t7,c1,09:00:07,7,2,GBP,6,\r\n";
             var artifact = Path.Combine(Path.GetTempPath(), $"pos-preflight-{Guid.NewGuid():N}.csv");
             try
             {
@@ -107,14 +107,14 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                     (await Should.ThrowAsync<SquareWorkerProbeRejectedException>(() =>
                         PosGatewayTestPreflight.CheckAsync(db, fileRequest, key))).Message.ShouldContain("does not balance");
                 }
-                await File.WriteAllTextAsync(artifact, Header + Sales + "001,2026-04-18,02,TENDER,,,,CARD_REFUND,-1,t8,c1,09:00:08,1,0,GBP,0\r\n");
+                await File.WriteAllTextAsync(artifact, Header + Sales + "001,2026-04-18,02,TENDER,,,,CARD_REFUND,-1,t8,c1,09:00:08,1,0,GBP,0,\r\n");
                 (await Should.ThrowAsync<SquareWorkerProbeRejectedException>(() =>
                     PosGatewayTestPreflight.CheckAsync(db, fileRequest, key))).Message.ShouldContain("refund");
                 foreach (var voidType in new[] { "VOID_ITEM", "VOID_ERROR" })
                 {
                     // A held refund fixture doesn't have to contain a negative tender to be rejected.
                     var withVoid = Sales.Replace("001,2026-04-18,02,TAB_CLOSE",
-                        $"001,2026-04-18,02,{voidType},Food,Bagels,,,0,v1,c1,09:00:06,7,0,GBP,-1\r\n001,2026-04-18,02,TAB_CLOSE")
+                        $"001,2026-04-18,02,{voidType},Food,Bagels,,,0,v1,c1,09:00:06,7,0,GBP,-1,\r\n001,2026-04-18,02,TAB_CLOSE")
                         .Replace("09:00:07,7,2", "09:00:07,8,2");
                     await File.WriteAllTextAsync(artifact, Header + withVoid);
                     (await Should.ThrowAsync<SquareWorkerProbeRejectedException>(() =>

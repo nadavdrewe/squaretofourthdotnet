@@ -21,14 +21,19 @@
     </div>
     <a class="btn btn-outline-secondary" asp-controller="ClientSetup" asp-action="Index">Client Setup</a>
 </div>
-<p><strong>@sellerCount</strong> connected production @(sellerCount == 1 ? "seller" : "sellers") · <strong>@Model.Count(x => x.Stage == "OAuth complete")</strong> integrations with OAuth complete · <strong>@Model.Count</strong> portal integrations in total.
-    Stored evidence is shown below. Verify with Square to check the current token and permissions without refreshing the token or sending data to Fourth.</p>
+<div class="sf-summary">
+    <div>Production sellers connected<strong>@sellerCount</strong></div>
+    <div>OAuth complete<strong>@Model.Count(x => x.Stage == "OAuth complete") / @Model.Count</strong></div>
+    <div>Awaiting live verification<strong>@Model.Count(x => x.CanVerify && x.Live == null)</strong></div>
+</div>
+<p>Use <strong>Verify with Square</strong> to check current access. This won’t refresh the token or send sales to Fourth.</p>
 @if (Model.Count == 0)
 {
     <p>No Square integrations have been set up yet.</p>
 }
 else
 {
+    <partial name="_FindRecords" model="@("Search sellers, portal contacts or environments")" />
     <div class="card">
         <div class="table-responsive">
             <table class="table table-hover merchant-status">
@@ -36,7 +41,7 @@ else
                 <tbody>
                 @foreach (var row in Model)
                 {
-                    <tr id="merchant-@row.BrandId">
+                    <tr id="merchant-@row.BrandId" data-record="">
                         <th scope="row">
                             <span style="text-transform:none">@(await Sellers.NameAsync(row.BrandId, row.Environment, row.MerchantId, Context.RequestAborted) ?? (row.MerchantId == null ? "No verified Square seller" : "Business name unavailable"))</span>
                             <div class="status-notes" style="text-transform:none">Portal integration: <a asp-controller="ClientSetup" asp-action="Index" asp-fragment="@($"integration-{row.BrandId}")">@row.Name</a></div>

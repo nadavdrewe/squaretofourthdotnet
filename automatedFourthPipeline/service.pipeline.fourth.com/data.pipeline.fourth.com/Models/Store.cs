@@ -17,6 +17,8 @@ namespace data.pipeline.fourth.com.Models
         public int Id { get; set; }
 
         public string Name { get; set; }
+        /// <summary>Planned local trading date for the Square cutover. Does not enable delivery.</summary>
+        public DateOnly? PlannedGoLiveDate { get; set; }
         /// <summary>
         /// This is so we can change the orders to 'local time' for the store if necessary
         /// </summary>

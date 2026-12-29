@@ -38,7 +38,8 @@ namespace domain.pipeline.fourth.com.Square.SalesFactories.SalesRowFactories.Dis
             modifierRow.TerminalCode = terminalCode;
             modifierRow.TerminalDesc = terminalDesc;
 
-            //modifierRow.SalesItemPLU = catalogObject.ItemVariationData.Sku;
+            // A held allocation can still have a known modifier identity.
+            modifierRow.SalesItemPLU = modifier.CatalogObjectId ?? "";
             modifierRow.SalesItemGUID = item.Uid;
             modifierRow.SalesItemDesc = modifier.Name;
 

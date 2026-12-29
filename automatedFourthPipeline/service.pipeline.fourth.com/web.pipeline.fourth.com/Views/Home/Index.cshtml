@@ -22,7 +22,7 @@
     <style>
         :root {
             --ink: #16211d;
-            --muted: #65736c;
+            --muted: #52635b;
             --line: rgba(22, 33, 29, 0.13);
             --paper: rgba(255, 255, 252, 0.82);
             --mint: #d9eee3;
@@ -33,37 +33,43 @@
 
         * { box-sizing: border-box; }
 
+        html { scroll-padding-top: 16px; }
         body {
             min-height: 100vh;
             margin: 0;
-            overflow-x: hidden;
             color: var(--ink);
-            font-family: "DM Sans", sans-serif;
+            font-family: "DM Sans", system-ui, sans-serif;
+            font-optical-sizing: none;
             background:
                 radial-gradient(circle at 8% 5%, rgba(217, 238, 227, 0.96), transparent 28rem),
                 radial-gradient(circle at 94% 22%, rgba(249, 214, 177, 0.68), transparent 26rem),
                 #f6f4ec;
         }
 
-        .shell { width: min(1140px, calc(100% - 40px)); margin: 0 auto; padding: 26px 0 42px; }
+        .shell, .nav-inner { width: min(1140px, calc(100% - 48px)); margin: 0 auto; }
+        .shell { padding-bottom: 42px; }
+        h2, h3 { text-wrap: balance; }
+        p { text-wrap: pretty; }
 
-        .topbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+        .nav-inner { display: flex; align-items: center; gap: 20px; padding-top: 18px; }
 
         .identity, .platform { display: flex; align-items: center; }
-        .identity { min-width: 0; gap: 14px; color: var(--ink); text-decoration: none; }
-        .identity img { display: block; height: 28px; width: auto; object-fit: contain; }
+        .identity { min-width: 0; min-height: 44px; gap: 12px; color: var(--ink); text-decoration: none; }
+        .identity img { display: block; min-width: 0; height: 32px; width: auto; object-fit: contain; }
         .identity .square-wordmark { width: 107px; }
-        .identity .fourth-wordmark { width: 91px; }
+        .identity .fourth-wordmark { width: 112px; margin-left: -9px; }
         .brand-plus { color: var(--muted); font: 500 0.85rem "DM Mono", monospace; }
-        .platform { gap: 8px; color: var(--muted); font-size: 0.86rem; }
+        .platform { gap: 8px; color: var(--muted); font-size: 0.86rem; margin-left: auto; }
+        .topbar .updates-link { flex-shrink: 0; }
         .dot { width: 8px; height: 8px; border-radius: 50%; background: #48a977; box-shadow: 0 0 0 4px rgba(72, 169, 119, 0.14); }
 
-        main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(340px, 0.84fr); gap: 28px; align-items: stretch; margin-top: 68px; }
+        main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(340px, 0.84fr); gap: 32px; align-items: center; margin-top: clamp(36px, 4vw, 58px); }
 
-        .intro { min-width: 0; padding: 30px 20px 20px 0; animation: rise 500ms ease-out both; }
+        .intro { min-width: 0; padding: 12px 0; animation: rise 500ms ease-out both; }
         .eyebrow { margin: 0 0 16px; color: var(--green); font: 500 0.76rem "DM Mono", monospace; letter-spacing: 0.1em; text-transform: uppercase; }
-        h1 { max-width: 710px; margin: 0; font-size: clamp(3rem, 6.5vw, 5.85rem); line-height: 0.94; letter-spacing: -0.07em; }
-        .lede { max-width: 620px; margin: 24px 0 0; color: var(--muted); font-size: 1.13rem; line-height: 1.65; }
+        h1 { margin: 0; font-size: clamp(2.75rem, 5.45vw, 4.25rem); line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+        h1 span { display: block; }
+        .lede { max-width: 54ch; margin: 20px 0 0; color: var(--muted); font-size: 1.125rem; line-height: 1.55; }
 
         .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 31px; }
         .button { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 21px; border: 1px solid transparent; border-radius: 14px; font-weight: 700; text-decoration: none; transition: transform 140ms ease, box-shadow 140ms ease, background 140ms ease; }
@@ -72,8 +78,9 @@
         .button-primary:hover { color: #fff; background: #0b573f; }
         .button-secondary { border-color: var(--line); background: rgba(255, 255, 255, 0.46); color: var(--ink); }
 
-        .access-note { margin: 16px 0 0; color: var(--muted); font-size: 0.9rem; }
-        .button:focus-visible { outline: 3px solid rgba(18, 106, 80, 0.32); outline-offset: 3px; }
+        .access-note { margin: 16px 0 0; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
+        .access-links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+        .button:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
 
         .suite-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
         .suite-pill { display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255, 255, 252, 0.56); color: #385249; font: 500 0.72rem "DM Mono", monospace; letter-spacing: 0.035em; }
@@ -100,7 +107,7 @@
         .updates { margin-top: 46px; padding: clamp(16px, 3.8vw, 38px); border: 1px solid var(--line); border-radius: 25px; scroll-margin-top: 24px; background: rgba(255, 255, 252, 0.58); }
         .updates-heading { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 22px; }
         .updates-heading h2 { margin: 5px 0 0; font-size: clamp(1.75rem, 3.6vw, 2.6rem); line-height: 1.06; letter-spacing: -0.055em; }
-        .updates-note { max-width: 46ch; margin: 8px 0 0; font-size: 0.9rem; }
+        .updates-note { margin: 8px 0 0; color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
         .updates-kicker { margin: 0; color: var(--green); font: 500 0.72rem/1.4 "DM Mono", monospace; letter-spacing: 0.08em; text-transform: uppercase; }
         .updates-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
         .update-card { min-width: 0; padding: clamp(14px, 2.2vw, 24px); border: 1px solid var(--line); border-radius: 14px; background: #fffefa; }
@@ -112,8 +119,8 @@
         .update-card h3 { margin: 12px 0 6px; font-size: 1.13rem; letter-spacing: -0.027em; }
         .update-card:first-child h3 { font-size: clamp(1.2rem, 2.4vw, 1.48rem); }
         .update-card p { max-width: 72ch; margin: 0; color: #4b5851; font-size: 0.91rem; line-height: 1.55; }
-        .updates-link { color: var(--green); font-size: 0.9rem; font-weight: 700; text-underline-offset: 4px; }
-        .updates-jump { display: inline-block; margin-top: 11px; }
+        .updates-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--green); font-size: 0.9rem; font-weight: 700; text-underline-offset: 4px; text-decoration-color: #126a5066; }
+        .updates-link:hover { text-decoration-color: currentColor; }
         .updates-link:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
         .service-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
         .service-card { position: relative; min-height: 252px; display: flex; flex-direction: column; overflow: hidden; padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: rgba(255, 255, 252, 0.68); transition: transform 160ms ease, box-shadow 160ms ease; }
@@ -124,7 +131,7 @@
         .service-card::after { position: absolute; right: -42px; bottom: -58px; width: 132px; height: 132px; border: 1px solid rgba(18, 106, 80, 0.11); border-radius: 50%; content: ""; }
         .service-index { color: var(--green); font: 500 0.72rem "DM Mono", monospace; letter-spacing: 0.08em; }
         .service-card:nth-child(2) .service-index { color: #176b93; }
-        .service-card:nth-child(3) .service-index { color: var(--orange); }
+        .service-card:nth-child(3) .service-index { color: #a2461b; }
         .service-card h3 { margin: 29px 0 12px; font-size: 1.35rem; letter-spacing: -0.04em; }
         .service-card p { position: relative; z-index: 1; flex: 1; margin: 0; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
         .service-status { display: inline-flex; align-items: center; gap: 7px; margin-top: 19px; color: var(--green); font: 500 0.68rem "DM Mono", monospace; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -132,7 +139,7 @@
 
         .handoff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin-top: 43px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; overflow: hidden; background: rgba(255, 255, 255, 0.12); box-shadow: 0 18px 44px rgba(22, 33, 29, 0.12); animation: rise 500ms 180ms ease-out both; }
         .handoff-item { min-height: 142px; padding: 22px; background: #17241f; }
-        .handoff-item span { display: block; color: var(--green); font: 500 0.7rem "DM Mono", monospace; letter-spacing: 0.09em; text-transform: uppercase; }
+        .handoff-item span { display: block; color: var(--mint); font: 500 0.7rem "DM Mono", monospace; letter-spacing: 0.09em; text-transform: uppercase; }
         .handoff-item:nth-child(2) span { color: #75bde3; }
         .handoff-item:nth-child(3) span { color: #f1a27e; }
         .handoff-item strong { display: block; margin-top: 10px; color: #fff; font-size: 1rem; letter-spacing: -0.025em; }
@@ -142,78 +149,157 @@
 
         @@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 
-        @@media (max-width: 820px) {
-            .shell { width: min(100% - 28px, 680px); padding-top: 19px; }
-            .platform { display: none; }
-            main { grid-template-columns: 1fr; margin-top: 34px; }
-            .intro { padding: 10px 0; }
+        /* Only float the contact button when there is room outside the page. */
+        @@media (max-width: 1620px) {
+            .topbar .portal-whatsapp { padding: 10px; }
+            .topbar .portal-whatsapp span { display: none; }
+        }
+        @@media (max-width: 1300px) {
+            html { scroll-padding-top: 80px; }
+            body:has(.topbar .portal-whatsapp) { padding-bottom: 0; }
+            .topbar { position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 1px solid var(--line); backdrop-filter: blur(16px); }
+            .nav-inner { padding-block: 10px; gap: 16px; }
+            .topbar .portal-whatsapp { position: static; flex: none; box-shadow: none; }
+        }
+        @@media (max-height: 440px) {
+            .topbar { position: relative; }
+            html { scroll-padding-top: 12px; }
+        }
+        @@media (max-width: 1060px) {
+            .full-label { display: none; }
             .flow-card { padding: 23px; }
-            .suite-heading { align-items: start; flex-direction: column; }
+            .intro .button { padding-inline: 14px; font-size: .9375rem; }
+            .intro .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .button { text-align: center; }
+            .service-card { padding: 20px; }
+        }
+        @@media (min-width: 821px) and (max-width: 930px) {
+            .intro .actions { grid-template-columns: 1fr; }
+            .intro .button { font-size: 1rem; }
+        }
+        @@media (max-width: 820px) {
+            .shell, .nav-inner { width: min(100% - 40px, 680px); }
+            .platform { display: none; }
+            .topbar .updates-link { margin-left: auto; }
+            main { grid-template-columns: minmax(0, 1fr); margin-top: 32px; gap: 24px; }
+            .intro { padding: 0; }
+            h1 { font-size: clamp(2.5rem, 9vw, 3.75rem); }
+            .suite-heading { align-items: start; flex-direction: column; gap: 10px; }
             .suite-heading p { text-align: left; }
             .service-grid { grid-template-columns: 1fr; }
+            .service-card { min-height: 0; }
+            .service-card h3 { margin-top: 14px; }
             .handoff { grid-template-columns: 1fr; }
-            .footer { margin-top: 34px; flex-direction: column; }
+            .handoff-item { min-height: 0; }
+            .footer { margin-top: 32px; flex-direction: column; gap: 6px; }
         }
 
-        @@media (max-width: 520px) {
-            .shell { width: calc(100% - 24px); }
-            .identity { gap: 9px; }
-            .identity img { max-width: 39vw; height: 25px; }
-            .identity .square-wordmark { width: 96px; }
-            .identity .fourth-wordmark { width: 82px; }
-            h1 { max-width: 100%; font-size: clamp(2.65rem, 13vw, 3.15rem); overflow-wrap: break-word; }
-            .lede { font-size: 1.02rem; line-height: 1.58; }
-            .actions { display: grid; grid-template-columns: 1fr; }
-            .button { width: 100%; max-width: 100%; padding-inline: 16px; }
+        @@media (max-width: 600px) {
+            .shell, .nav-inner { width: calc(100% - 32px); }
+            .shell { padding-bottom: 26px; }
+            .nav-inner { gap: 12px; padding-block: 8px; }
+            .topbar .updates-link { font-size: .85rem; }
+            .identity { gap: 7px; }
+            .identity img { height: 28px; }
+            .identity .square-wordmark { width: 86px; }
+            .identity .fourth-wordmark { width: 88px; margin-left: -6px; }
+            main { gap: 18px; margin-top: 28px; }
+            .eyebrow { font-size: .7rem; margin-bottom: 12px; }
+            h1 { max-width: 100%; font-size: min(10.5vw, 3.3rem); overflow-wrap: break-word; }
+            .lede { font-size: 1rem; margin-top: 16px; line-height: 1.52; }
+            .suite-strip { gap: 6px; margin-top: 16px; }
+            .suite-pill { gap: 6px; padding: 7px 10px; font: 600 .775rem/1.25 "DM Sans", system-ui, sans-serif; letter-spacing: 0; }
+            .actions, .intro .actions { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); margin-top: 22px; }
+            .button, .intro .button { width: 100%; max-width: 100%; padding: 10px 14px; font-size: 1rem; }
+            .access-note { margin-top: 14px; }
+            .access-links { gap: 0 16px; }
             .flow-card { padding: 20px; border-radius: 20px; }
-            .flow-card h2 { font-size: 1.38rem; }
+            .flow-card h2 { font-size: 1.38rem; margin: 10px 0 16px; }
             .step { grid-template-columns: 29px minmax(0, 1fr); gap: 10px; }
-            .service-card { min-height: 0; }
+            .security { margin-top: 8px; }
+            .suite, .handoff { margin-top: 30px; }
             .updates { margin-top: 30px; border-radius: 18px; }
             .updates-heading { margin-bottom: 15px; }
             .updates-grid { grid-template-columns: minmax(0, 1fr); }
         }
+        @@media (max-width: 375px) {
+            .nav-inner { gap: 8px; }
+            .identity { gap: 5px; }
+            .topbar .updates-link { font-size: .8rem; }
+            .suite-pill { padding-inline: 6px; font-size: .73rem; gap: 4px; }
+            .access-links .updates-link { font-size: .84rem; }
+            .flow-card { padding: 18px 16px; }
+        }
 
+        .custom-work { margin-top:40px; display:flex; gap:22px; justify-content:space-between; align-items:center; flex-wrap:wrap; padding:clamp(22px,4vw,44px); background:#17241f; color:white; border-radius:22px }
+        .custom-work div { flex:1 1 420px }
+        .custom-work h2 { margin:0; font-size:clamp(1.6rem,3vw,2.4rem); letter-spacing:-.02em }
+        .custom-work p { margin:12px 0 0; color:var(--mint); max-width:60ch; line-height:1.55 }
+        .custom-work .button { background:white; color:var(--ink); gap:8px }
+        .clients { margin-top:36px; padding:26px 12px 22px; background:var(--paper); border:1px solid var(--line); border-radius:22px; text-align:center }
+        .clients h2 { display:flex; align-items:center; justify-content:center; gap:16px; margin:0; color:var(--muted); font-size:.78rem; font-weight:700; line-height:1.5; letter-spacing:.1em; text-transform:uppercase; text-wrap:balance }
+        .clients h2::before,.clients h2::after { content:""; width:clamp(20px,6vw,80px); height:1px; background:var(--line) }
+        .client-list { margin:18px 0 0; padding:0; list-style:none; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); row-gap:14px }
+        .client-list li { position:relative; display:flex; align-items:center }
+        .client-list a { display:flex; align-items:center; justify-content:center; width:100%; min-height:76px; padding-inline:12px; border-radius:12px; text-decoration:none }
+        .client-list a:hover, .client-list a:focus-visible { background:var(--mint) }
+        .client-list a:focus-visible { outline:3px solid var(--green); outline-offset:-3px }
+        .client-list li::before { content:""; position:absolute; left:0; height:44px; width:1px; background:#e4eaf2 }
+        .client-list li:first-child::before { display:none }
+        .client-list img { display:block; max-width:100%; height:auto }
+        .client-list .bagel { filter:brightness(0) }
+        .client-list .artist { overflow:hidden; display:block; width:100%; max-width:172px; aspect-ratio:7 }
+        .client-list .artist img { width:150%; max-width:none; margin:-2% 0 0 -25% }
+        .client-list .named { gap:2px; font: bold 15px/1.1 Georgia,serif; text-align:left; color:#142d4e }
+        .client-list .named img { max-width:38% }
+        .client-list .chucs { font: 500 18px Georgia,serif; letter-spacing:.09em; text-transform:uppercase }
+        @@media (max-width:1040px) {
+            .client-list { grid-template-columns:repeat(3,minmax(0,1fr)) }
+            .client-list li:nth-child(3n+1)::before { display:none }
+        }
+        @@media (max-width:560px) {
+            .clients { padding:22px 6px 14px }
+            .clients h2 { font-size:.72rem; gap:8px }
+            .client-list { grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:8px }
+            .client-list li:nth-child(even)::before { display:block }
+            .client-list li:nth-child(odd)::before { display:none }
+            .client-list .named { flex-direction:column; text-align:center; font-size:14px }
+        }
+        a:focus-visible {outline:3px solid var(--green);outline-offset:4px}
         @@media (prefers-reduced-motion: reduce) {
             *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
         }
     </style>
+    <link rel="stylesheet" href="~/css/portal-contact.css" asp-append-version="true" />
 </head>
 <body>
-    <div class="shell">
-        <header class="topbar">
+    <header class="topbar">
+        <div class="nav-inner">
             <a class="identity" href="/" aria-label="Square to Fourth home">
                 <img class="square-wordmark" src="/images/brand/square-black.png" alt="Square" />
                 <span class="brand-plus" aria-hidden="true">+</span>
                 <img class="fourth-wordmark" src="/images/brand/fourth-blue.png" alt="Fourth" />
             </a>
-            <div class="platform"><span class="dot" aria-hidden="true"></span>Live platform / ready to onboard</div>
-        </header>
+            <div class="platform"><span class="dot" aria-hidden="true"></span>Ready to connect</div>
+            <a class="updates-link" href="@(isAuthenticated ? clientSetupUrl : adminLoginUrl)">@(isAuthenticated ? "Client setup" : "Admin login")</a>
+            <partial name="_WhatsApp" model='@("floating")' />
+        </div>
+    </header>
 
+    <div class="shell">
         <main>
             <section class="intro">
-                <p class="eyebrow">Established Square to Fourth platform</p>
-                <h1>Connect Square. Run Fourth.</h1>
-                <p class="lede">One established integration suite connecting Square with Fourth Hospitality, Fourth Workforce and Fourth Inventory Management, with client-level configuration, mapping and auditable delivery.</p>
+                <p class="eyebrow">Square to Fourth integration</p>
+                <h1>Connect Square. <span>Run Fourth.</span></h1>
+                <p class="lede">We check your Square sales each night and send them to Fourth. Track each store’s deliveries down to the individual item.</p>
                 <div class="suite-strip" aria-label="Available Fourth services">
-                    <span class="suite-pill">Fourth Hospitality</span>
-                    <span class="suite-pill">Fourth Workforce</span>
-                    <span class="suite-pill">Inventory Management</span>
+                    <span class="suite-pill"><span><span class="full-label">Fourth </span>Hospitality</span></span>
+                    <span class="suite-pill"><span><span class="full-label">Fourth </span>Workforce</span></span>
+                    <span class="suite-pill"><span>Inventory<span class="full-label"> Management</span></span></span>
                 </div>
                 <div class="actions">
-                    @if (isAuthenticated)
-                    {
-                        <a class="button button-primary" href="@clientSetupUrl">Continue to client setup</a>
-                    }
-                    else
-                    {
-                        <a class="button button-primary" href="@adminLoginUrl">Sign in to start setup</a>
-                        @if (onboardingEnabled)
-                        {
-                            <a class="button button-secondary" href="/Onboarding">Create client access</a>
-                        }
-                    }
-                    <a class="button button-secondary" href="#connection-flow">How the connection works</a>
+                    <a class="button button-primary" asp-controller="SquareConnect" asp-action="Index">Enter connection code</a>
+                    <a class="button button-secondary" asp-controller="NightlySales" asp-action="Index">Nightly sales dashboard</a>
                 </div>
                 <p class="access-note">
                     @if (isAuthenticated)
@@ -222,30 +308,60 @@
                     }
                     else
                     {
-                        <text>Admin access is required to select the client and begin a Square connection.</text>
+                        <text>New here? Have your invitation code and Square login ready.</text>
                     }
                 </p>
-                <a class="updates-link updates-jump" href="#latest-updates">See latest updates</a>
+                <div class="access-links">
+                    @if (!isAuthenticated && onboardingEnabled)
+                    {
+                        <a class="updates-link" href="/Onboarding">Create client access</a>
+                    }
+                    <a class="updates-link" href="#latest-updates">Latest updates</a>
+                </div>
             </section>
 
             <aside id="connection-flow" class="flow-card" aria-label="Setup flow">
-                <p class="card-label">The connection flow</p>
-                <h2>One Square connection. Three Fourth service paths.</h2>
+                <p class="card-label">For merchants</p>
+                <h2>Connect in three steps</h2>
                 <div class="step">
                     <span class="step-number">01</span>
-                    <div><strong>Choose the client and services</strong><p>Select the brand, locations and Fourth integration paths required.</p></div>
+                    <div><strong>Enter your code</strong><p>Use the code from your most recent invitation.</p></div>
                 </div>
                 <div class="step">
                     <span class="step-number">02</span>
-                    <div><strong>Connect in Square</strong><p>Square opens its own sign-in and approval screen for the account owner.</p></div>
+                    <div><strong>Sign in to Square</strong><p>Choose the right business and approve read access as the account owner.</p></div>
                 </div>
                 <div class="step">
                     <span class="step-number">03</span>
-                    <div><strong>Configure and verify</strong><p>Map Square locations and people, test the selected Fourth outputs, then enable delivery.</p></div>
+                    <div><strong>Confirm the connection</strong><p>Keep this tab open until you see “Square connected”. We’ll handle setup and testing.</p></div>
                 </div>
-                <div class="security"><strong>What the client needs:</strong> their normal Square login and permission to approve the requested read access. The integration stores renewable tokens, not the client's password.</div>
+                <div class="security"><strong>Your password stays with Square.</strong> We use the read access you approve to keep your stores connected.</div>
             </aside>
         </main>
+
+        <section class="clients" aria-labelledby="clients-title">
+            <h2 id="clients-title">Clients currently using our integrations</h2>
+            <ul class="client-list">
+                <li><a href="https://grind.co.uk/" target="_blank" rel="noopener noreferrer">
+                    <img src="/images/clients/grind.png" width="110" alt="Grind and Co" />
+                </a></li>
+                <li><a href="https://www.bbagel.co.uk/" target="_blank" rel="noopener noreferrer">
+                    <img class="bagel" src="/images/clients/bagel.png" width="72" alt="B Bagel" />
+                </a></li>
+                <li><a class="named" href="https://www.hummingbirdbakery.com/" target="_blank" rel="noopener noreferrer">
+                    <img src="/images/clients/bird.png" width="45" alt="" /><span>Hummingbird<br />Bakery</span>
+                </a></li>
+                <li><a href="https://storekit.com/" target="_blank" rel="noopener noreferrer">
+                    <img src="/images/clients/storekit.png" width="112" alt="Storekit" />
+                </a></li>
+                <li><a href="https://www.artistresidence.co.uk/" target="_blank" rel="noopener noreferrer">
+                    <span class="artist"><img src="/images/clients/artist.png" alt="Artist Residence" /></span>
+                </a></li>
+                <li><a class="named chucs" href="https://www.chucsrestaurants.com/" target="_blank" rel="noopener noreferrer">
+                    <img src="/images/clients/chucs.png" width="46" alt="" />Chucs
+                </a></li>
+            </ul>
+        </section>
 
         <section id="latest-updates" class="updates" aria-labelledby="updates-title">
             <div class="updates-heading">
@@ -277,25 +393,25 @@
         <section class="suite" aria-labelledby="suite-title">
             <div class="suite-heading">
                 <h2 id="suite-title">The complete Square to Fourth suite.</h2>
-                <p>Choose the Fourth destinations required for each client. Every service uses the same protected onboarding, mapping, scheduling and audit controls.</p>
+                <p>Each service is configured and verified separately for your stores.</p>
             </div>
             <div class="service-grid">
                 <article class="service-card">
                     <span class="service-index">01 / FOURTH HOSPITALITY</span>
                     <h3>Hospitality Sales</h3>
-                    <p>Completed Square orders, tenders, discounts, modifiers and trading-day open/close records delivered through the established Fourth Hospitality sales contract.</p>
-                    <span class="service-status">Established integration</span>
+                    <p>Send each store’s sales, discounts, payments and refunds to Fourth in one file per trading day.</p>
+                    <span class="service-status">Nightly delivery</span>
                 </article>
                 <article class="service-card">
                     <span class="service-index">02 / FOURTH WORKFORCE</span>
                     <h3>Workforce Management</h3>
-                    <p>Square team members and completed timecards mapped to Fourth locations and EmployeeNumber values, then delivered through the workforce timesheet flow.</p>
-                    <span class="service-status">Established integration</span>
+                    <p>Match Square team members and timecards to Fourth employee numbers and locations for review.</p>
+                    <span class="service-status">Requires workforce setup</span>
                 </article>
                 <article class="service-card">
                     <span class="service-index">03 / FOURTH INVENTORY</span>
                     <h3>Inventory Management</h3>
-                    <p>Mapped Square product and sales detail supplied to the client's Fourth Inventory Management workflow, with scheduling, upload status and exception history.</p>
+                    <p>Match Square items to Fourth product groups and check how refunds affect stock.</p>
                     <span class="service-status">Configured per client</span>
                 </article>
             </div>
@@ -303,25 +419,32 @@
 
         <section class="handoff" aria-label="Platform assurances">
             <div class="handoff-item">
-                <span>Live service</span>
-                <strong>Already built</strong>
-                <p>The platform exists at squaretofourth.store and is ready for client onboarding and configuration.</p>
+                <span>Setup</span>
+                <strong>We handle the setup</strong>
+                <p>We match your stores and product groups, then test each connection before it goes live.</p>
             </div>
             <div class="handoff-item">
                 <span>Secure access</span>
-                <strong>Square-managed OAuth</strong>
-                <p>The account owner signs in with Square. Their password is never entered into or stored by this platform.</p>
+                <strong>Sign in with Square</strong>
+                <p>You approve access through Square and can revoke it there at any time.</p>
             </div>
             <div class="handoff-item">
-                <span>Operational control</span>
-                <strong>Mapped and auditable</strong>
-                <p>Client mappings, delivery schedules, run status and exceptions remain visible to authorised operators.</p>
+                <span>Reconciliation</span>
+                <strong>Every store checked</strong>
+                <p>If the numbers don’t match, we hold that store’s file and investigate before sending it.</p>
             </div>
         </section>
 
         <section class="suite" aria-labelledby="sap-suite-title">
             <div class="suite-heading"><h2 id="sap-suite-title">Connecting Square to SAP?</h2><p>Define your sales, inventory and finance requirements with a guided workspace for your SAP and operations teams.</p></div>
             <div class="actions"><a class="button button-primary" href="/sap">Explore Square to SAP</a><a class="button button-secondary" href="/sap/requirements">Start or resume requirements</a></div>
+        </section>
+        <section class="custom-work" aria-labelledby="custom-work-title">
+            <div>
+                <h2 id="custom-work-title">Need a custom integration?</h2>
+                <p>We’ve spent 15 years building custom data pipelines for leading brands. Tell us which systems you need to connect and we’ll talk you through the options.</p>
+            </div>
+            <partial name="_WhatsApp" model='@("inline")' />
         </section>
         <footer class="footer">
             <span>squaretofourth.store</span>

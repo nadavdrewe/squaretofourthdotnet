@@ -322,6 +322,49 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             await Should.ThrowAsync<InvalidOperationException>(() => ledger.TryClaimAsync(Submission(2, 11), Clock));
         }
 
+        [Test]
+        public async Task NightlyClaimArchivesOnceBeforeSendAndRollsBackIfTheArchiveFails()
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(
+                "CheckCode,ReceiptCode,TransactionId,Time,TransactionTypeCode,SalesItemDesc,SalesItemPLU,Qty,ListPrice,PricePaid,Tax,Deduction,TenderAmount,TenderTypeCode,MajorGroupDesc,FamilyGroupDesc,SiteLocationCode,TradingDate,Currency\r\n" +
+                "A,A,1,12:00:00,TENDER,£2.50,,,0,0,0,0,2.50,CASH,,,004,2026-11-17,GBP\r\n");
+            PosSalesSubmission Candidate()
+            {
+                var r = Submission();
+                r.PayloadBytes = bytes.Length;
+                r.PayloadSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+                return r;
+            }
+            await using (var db = new FourthPipelineContext(_options))
+            {
+                var ledger = new PosSalesSubmissionLedger(db);
+                Should.Throw<ArgumentException>(() => { _ = ledger.TryClaimWithPayloadAsync(Submission(), Clock, bytes); });
+                await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER abort_archive BEFORE INSERT ON PipelineRunRecords BEGIN SELECT RAISE(ABORT, 'fixture'); END;");
+                await Should.ThrowAsync<DbUpdateException>(() => ledger.TryClaimWithPayloadAsync(Candidate(),Clock,bytes));
+            }
+            await using var clean = new FourthPipelineContext(_options);
+            (await clean.PosSalesSubmissions.CountAsync()).ShouldBe(0);
+            await clean.Database.ExecuteSqlRawAsync("DROP TRIGGER abort_archive;");
+            (await clean.PosSalesSubmissionTotals.CountAsync()).ShouldBe(0);
+            await clean.Database.ExecuteSqlRawAsync("CREATE TRIGGER abort_totals BEFORE INSERT ON PosSalesSubmissionTotals BEGIN SELECT RAISE(ABORT, 'fixture'); END;");
+            await Should.ThrowAsync<DbUpdateException>(() => new PosSalesSubmissionLedger(clean).TryClaimWithPayloadAsync(Candidate(),Clock,bytes));
+            await clean.SaveChangesAsync();
+            (await clean.PosSalesSubmissions.CountAsync()).ShouldBe(0);
+            (await clean.PipelineRunRecords.CountAsync()).ShouldBe(0);
+            await clean.Database.ExecuteSqlRawAsync("DROP TRIGGER abort_totals;");
+            var retry = new PosSalesSubmissionLedger(clean);
+            (await retry.TryClaimWithPayloadAsync(Candidate(), Clock, bytes)).Acquired.ShouldBeTrue();
+            (await retry.TryClaimWithPayloadAsync(Candidate(), Clock, bytes)).Acquired.ShouldBeFalse();
+            var archive = await clean.PipelineRunRecords.SingleAsync();
+            archive.DataType.ShouldBe(PosSalesSubmissionLedger.ArchiveKind);
+            archive.Payload.ShouldBe(System.Text.Encoding.UTF8.GetString(bytes));
+            archive.StoreId.ShouldBe(10);
+            var totals = await clean.PosSalesSubmissionTotals.AsNoTracking().SingleAsync();
+            totals.Collected.ShouldBe(2.50m);
+            totals.SubmissionId.ShouldBe((await clean.PosSalesSubmissions.SingleAsync()).Id);
+            (await clean.PosSalesSubmissions.SingleAsync()).Status.ShouldBe(PosSalesSubmissionLedger.DispatchClaimed);
+        }
+
         private static PosSalesSubmission Submission(int brand = 1, int store = 11, string square = "sq-loc")
         {
             var start = new DateTime(2026, 11, 17, 4, 0, 0, DateTimeKind.Utc);

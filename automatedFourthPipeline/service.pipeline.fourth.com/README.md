@@ -243,7 +243,7 @@ Client owners and platform admins can open **Refund review** from Client Setup t
     "BrandIds": []
   },
   "SquareToFourthSales": {
-    "CronExpression": "0 0 11 * * ?",
+    "CronExpression": "0 30 4 * * ?",
     "CsvOutputDirectory": "C:\\FourthPipeline\\SquareToFourthSales",
     "UploadToFourth": false,
     "RunOnStartup": false,
@@ -264,7 +264,7 @@ Client owners and platform admins can open **Refund review** from Client Setup t
 
 Key behavior:
 
-- `CronExpression`: Quartz cron expression in Europe/London for the nightly pipeline (default 11:00 UK local time, independent of the server timezone). An in-memory trigger that misfires runs once; a stopped worker does not replay missed triggers. The optional store-specific sales recovery is preview-only.
+- `CronExpression`: Quartz cron expression in Europe/London for the nightly pipeline (default 04:30 UK local time, 30 minutes after the default 04:00 cutover). Schedule after the latest cutover of the included stores. Restart the worker to apply schedule changes. An in-memory trigger that misfires runs once; a stopped worker does not replay missed triggers. The optional store-specific sales recovery is preview-only.
 - `CsvOutputDirectory`: where sales CSV files are written.
 - `SquareToFourthSales:UploadToFourth`: global safety switch, default off. Scheduled delivery additionally requires a production Square authorization and an approved, enabled production connection in `PosGatewayConnections` for the exact store integration. Configure exact URLs and credentials through that store's **POS Gateway connections** portal page (platform admins only). Staging any change disables that row and resets approval; Test cannot be scheduled. Approval also binds the current Square location and Fourth mapping (including revenue centre). If the approved mapping changes, the worker records `DeliveryNotApproved` and generates a preview only; disable the held connection, review the current values, and separately re-approve. Passwords are encrypted with the shared versioned key ring (`SquareOAuthStorage`), bound to the brand, store, environment, endpoint pair, site and username. The nightly worker no longer reads per-store POS Gateway credentials from its configuration. `FileReceived` is not import acceptance.
 - `SquareToFourthSales:RunOnStartup`: triggers the Quartz job immediately when the worker starts. Use for manual backfills/tests, not normal production scheduling.

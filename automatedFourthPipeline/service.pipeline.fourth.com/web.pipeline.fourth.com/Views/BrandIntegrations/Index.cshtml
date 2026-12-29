@@ -1,23 +1,26 @@
 @model IEnumerable<data.pipeline.fourth.com.Models.BrandIntegration>
 @{
-    ViewData["Title"] = "Integration Schedules";
+    ViewData["Title"] = "Brand integrations";
 }
 
 <div class="page-header">
-    <div><h1>Integration schedules</h1><p class="text-muted mb-0">Define which data is delivered for each client and when the scheduled sales export begins.</p></div>
+    <div><h1>Brand integrations</h1><p class="text-muted mb-0">The Square worker controls the daily run in London time. Each store’s trading-day cutoff is separate. An active integration alone does not enable delivery.</p></div>
     <a class="btn btn-primary" asp-action="Create"><i class="mdi mdi-plus mr-1"></i>Add integration</a>
 </div>
 <section class="card sf-panel">
     @if (!Model.Any())
     {
-        <div class="sf-empty"><i class="mdi mdi-sync-alert" aria-hidden="true"></i><h2>No integration schedules</h2><p>Create an integration after configuring the client and store mapping.</p><a class="btn btn-primary" asp-action="Create">Add integration</a></div>
+        <div class="sf-empty"><i class="mdi mdi-sync-alert" aria-hidden="true"></i><h2>No brand integrations</h2><p>Create an integration after configuring the client and store mapping.</p><a class="btn btn-primary" asp-action="Create">Add integration</a></div>
     }
     else
     {
-        <div class="sf-table-wrap"><table class="table table-hover"><thead><tr><th>Client</th><th>Source</th><th>Destination</th><th>Batch start UTC</th><th>Status</th><th></th></tr></thead><tbody>
+        <div class="sf-table-wrap"><table class="table table-hover"><thead><tr><th>Client</th><th>Source</th><th>Destination</th><th>Timing</th><th>Status</th><th></th></tr></thead><tbody>
         @foreach (var item in Model)
         {
-            <tr><td><strong>@item.Brand?.Name</strong></td><td>@item.IntegrationType</td><td>@item.IntegrationSubType</td><td><code>@item.StartBatchQueryTimeUTC</code></td><td><span class="sf-status @(item.Active ? "sf-status-live" : "sf-status-muted")">@(item.Active ? "Active" : "Inactive")</span></td><td><div class="sf-actions"><a class="btn btn-outline-primary btn-sm" asp-action="Edit" asp-route-id="@item.Id">Edit</a><a class="btn btn-outline-secondary btn-sm" asp-action="Details" asp-route-id="@item.Id">Details</a><a class="btn btn-outline-danger btn-sm" asp-action="Delete" asp-route-id="@item.Id">Delete</a></div></td></tr>
+            <tr><td><strong>@item.Brand?.Name</strong></td><td>@item.IntegrationType</td><td>@item.IntegrationSubType</td>
+            <td>@(item.IntegrationType == shared.pipeline.fourth.com.IntegrationTypes.SquareToFourthPosSales
+                    ? "Worker schedule · UK" : item.StartBatchQueryTimeUTC is int hour ? $"Batch start {hour:00}:00 UTC" : "Not set")</td>
+            <td><span class="sf-status @(item.Active ? "sf-status-live" : "sf-status-muted")">@(item.Active ? "Active" : "Inactive")</span></td><td><div class="sf-actions"><a class="btn btn-outline-primary btn-sm" asp-action="Edit" asp-route-id="@item.Id">Edit</a><a class="btn btn-outline-secondary btn-sm" asp-action="Details" asp-route-id="@item.Id">Details</a><a class="btn btn-outline-danger btn-sm" asp-action="Delete" asp-route-id="@item.Id">Delete</a></div></td></tr>
         }
         </tbody></table></div>
     }

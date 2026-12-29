@@ -6,10 +6,12 @@
     <li>Sign in on the Square page that opens, even if you already have your dashboard open. Check the business and requested permissions before approving.</li>
     <li>Stay in this tab until you return here and see <strong>Square connected</strong>. Seeing your Square dashboard alone does not confirm a connection.</li>
 </ol>
-<p>If you lose the tab or connection, wait up to 10 minutes from the start of your last attempt, then enter the same code here again. If you already approved access in Square, ask your administrator to check whether the connection was saved.</p>
 <form asp-controller="SquareConnect" asp-action="Index" method="post" asp-antiforgery="true">
-    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+    <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
     <label for="code">Connection code</label>
-    <input class="form-control" id="code" name="code" type="password" autocomplete="off" spellcheck="false" required autofocus />
+    <p id="code-help">Paste the 32-character code, not the link.</p>
+    <input class="form-control" id="code" name="code" type="password" autocomplete="off" spellcheck="false" aria-describedby="code-help" required />
     <button class="btn btn-primary mt-4" type="submit">Continue to Square</button>
 </form>
+<details class="mt-4"><summary>Lost your connection or closed the tab?</summary>
+<p>Wait up to 10 minutes from your last attempt, then enter the same code again. If you already approved access, ask your administrator to check whether it was saved.</p></details>

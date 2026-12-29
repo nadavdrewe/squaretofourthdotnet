@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
+    <PackageReference Include="NUnit" Version="4.3.2" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" PrivateAssets="all" />
+    <PackageReference Include="Shouldly" Version="4.2.1" />
+    <Reference Include="$(ReleaseReferenceDirectory)/squareservice.pipeline.fourth.com.dll" />
+    <Reference Include="$(ReleaseReferenceDirectory)/domain.pipeline.fourth.com.dll" />
+    <Reference Include="$(ReleaseReferenceDirectory)/data.pipeline.fourth.com.dll" />
+    <Reference Include="$(ReleaseReferenceDirectory)/com.fourth.pipeline.pos.dll" />
+    <Reference Include="$(ReleaseReferenceDirectory)/shared.pipeline.fouth.com.dll" />
+    <Reference Include="$(ReleaseReferenceDirectory)/Quartz.dll" />
+    <Compile Include="../../../tests.domain.pipelines.fourth.com/FourthSales/SquareSalesNightlyPilotTests.cs" />
+    <Compile Include="../../../tests.domain.pipelines.fourth.com/FourthSales/UkNightlyScheduleTests.cs" />
+    <Compile Include="../../../tests.domain.pipelines.fourth.com/FourthSales/SalesScheduleSafetyTests.cs;../../../tests.domain.pipelines.fourth.com/FourthSales/NightlyPilotMonitorTests.cs" Condition="'$(MorningGuards)' == 'true'" />
+  </ItemGroup>
+  <Target Name="RequireReleaseAssemblies" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(ReleaseReferenceDirectory)' == '' Or !Exists('$(ReleaseReferenceDirectory)/squareservice.pipeline.fourth.com.dll')"
+           Text="Provide ReleaseReferenceDirectory containing the hash-verified installed worker assembly and its dependencies." />
+  </Target>
+</Project>

@@ -20,7 +20,11 @@ namespace domain.pipeline.fourth.com.Services.Square
     public sealed record SquarePosSalesPreviewResult(byte[] Payload, PosGatewayGroupManifest Groups, int Rows,
         int TenderIssues, int DetailIssues, int RefundTenders, IReadOnlyList<string> Holds, string MappingSha256,
         SquareDailySalesEvidence Evidence, string LocationId, string TimeZone, DateTime StartUtc, DateTime EndUtc,
-        bool Provisional, SquareDashboardBasis DashboardBasis = null);
+        bool Provisional, SquareDashboardBasis DashboardBasis = null)
+    {
+        public IReadOnlyList<SquareInferredSkip> InferredSkips { get; init; } = [];
+        public IReadOnlyList<SquareRefundStockProof> StockProof { get; init; } = [];
+    }
 
     public static class SquarePosSalesPreview
     {
@@ -28,7 +32,8 @@ namespace domain.pipeline.fourth.com.Services.Square
             int storeId, string environment, DateOnly day, TimeOnly cutover, DateTimeOffset now, CancellationToken ct,
             Func<string, string, string, CancellationToken, Task<Location>> readLocation = null,
             Func<string, string, Location, SquareSalesTradingClock, DateTime, DateTime, CancellationToken,
-                Task<SquareToFourthCSVGenerator>> gatherSales = null, bool allowOpenDay = false, bool captureDashboardBasis = false)
+                Task<SquareToFourthCSVGenerator>> gatherSales = null, bool allowOpenDay = false, bool captureDashboardBasis = false,
+            bool includeDailyRefunds = false)
         {
             var mapping = await PosGatewayConnections.ReadMappingAsync(db, brandId, storeId, ct);
             if (mapping == null)
@@ -50,7 +55,10 @@ namespace domain.pipeline.fourth.com.Services.Square
             }
 
             var generator = await (gatherSales ?? GatherAsync)(scope.Origin, scope.Token, scope.Location, clock, startUtc, endUtc, ct);
+            var refunds = includeDailyRefunds ? await SquareDailyRefunds.PrepareAsync(db, brandId, storeId, scope.Token,
+                scope.Origin, destination, clock, day, generator, ct) : null;
             var rows = generator.CreateSalesRows(destination).ToList();
+            if (refunds != null) rows.AddRange(refunds.Rows);
             if (rows.Count == 0 && !allowOpenDay)
                 throw new SquareWorkerProbeRejectedException("This day has no eligible Fourth sales rows.");
             using var memory = new MemoryStream();
@@ -67,9 +75,11 @@ namespace domain.pipeline.fourth.com.Services.Square
             var groups = rows.Count == 0
                 ? new PosGatewayGroupManifest(destination.SiteLocationCode, day, [destination.RevenueCentreCode], [], 0)
                 : PosGatewayGroupManifest.Read(reader);
-            var tender = SquareSalesTenderReconciliation.CheckCsv(generator._squareLocationDatasets, bytes);
-            var detail = SquareSalesDetailReconciliation.CheckCsv(generator._squareLocationDatasets, bytes);
-            var evidence = SquareDailySalesAudit.Compare(generator._squareLocationDatasets, bytes, startUtc, endUtc, tender, detail);
+            var salesBytes = refunds?.SalesPrefix(bytes) ?? bytes;
+            var tender = SquareSalesTenderReconciliation.CheckCsv(generator._squareLocationDatasets, salesBytes);
+            var detail = SquareSalesDetailReconciliation.CheckCsv(generator._squareLocationDatasets, salesBytes);
+            var evidence = SquareDailySalesAudit.Compare(generator._squareLocationDatasets, salesBytes, startUtc, endUtc, tender, detail);
+            if (refunds != null) evidence = refunds.Include(evidence);
             var payloadHolds = rows.Count == 0 ? new[] { "NoCsvRows" } :
                 SquarePosPayloadPolicy.Review(tender, detail, groups, bytes.LongLength, destination, day,
                     SquarePosCsvStructure.Check(bytes), SquareUkSalesCurrency.IsUkPoundPayload(generator._squareLocationDatasets));
@@ -82,11 +92,11 @@ namespace domain.pipeline.fourth.com.Services.Square
                 throw new InvalidDataException("The generated CSV does not match the selected sales destination and day.");
             if ((await PosGatewayConnections.ReadMappingAsync(db, brandId, storeId, ct))?.Sha256 != mapping.Sha256)
                 throw new SquareWorkerProbeRejectedException("The store mapping changed during preview; generate the report again.");
-            return new(bytes, groups, rows.Count, tender.IssueCount, detail.IssueCount, tender.RefundTenders, holds, mapping.Sha256,
+            return new(bytes, groups, rows.Count, tender.IssueCount, detail.IssueCount, tender.RefundTenders + (refunds?.Count ?? 0), holds, mapping.Sha256,
                 evidence, scope.Location.Id, clock.Zone.Id, startUtc, endUtc, provisional,
                 captureDashboardBasis && !provisional
                     ? SquareDashboardTransactions.Capture(generator._squareLocationDatasets, scope.Location.Name, startUtc, endUtc)
-                    : null);
+                    : null) { InferredSkips = refunds?.InferredSkips ?? [], StockProof = refunds?.StockProof ?? [] };
         }
 
         public static void WriteCsv(Stream output, IEnumerable<TransactionDatasetRow> rows)
@@ -100,8 +110,8 @@ namespace domain.pipeline.fourth.com.Services.Square
             SquareSalesTradingClock clock, DateTime start, DateTime end, CancellationToken ct)
         {
             var generator = new SquareToFourthCSVGenerator(token, origin);
-            await generator.GatherDataForBrand().WaitAsync(ct);
-            var result = await generator.GatherDataForLocation(start, end, location, clock, keepEmptyForAudit: true).WaitAsync(ct);
+            await generator.GatherDataForBrand(allowHistoricalFallback: true).WaitAsync(ct);
+            var result = await generator.GatherDataForLocation(start, end, location, clock, keepEmptyForAudit: true, ct).WaitAsync(ct);
             if (result.DataGatherResult is not (DataGatherResult.Complete or DataGatherResult.OrderEmpty))
                 throw new SquareWorkerProbeRejectedException("Square did not return an eligible sales dataset for the selected store/day.");
             return generator;

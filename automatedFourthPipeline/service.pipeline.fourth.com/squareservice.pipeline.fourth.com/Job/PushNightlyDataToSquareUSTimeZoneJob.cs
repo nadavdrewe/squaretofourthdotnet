@@ -85,15 +85,19 @@ namespace squareservice.pipeline.fourth.com.Job
 
             try
             {
+                var pilot = SquareSalesNightlyPilot.FromConfiguration(_configuration);
                 Directory.CreateDirectory(_csvOutputDirectory);
 
-                var brands = await _fourthPipelineContext.Brands
+                var brandsQuery = _fourthPipelineContext.Brands
                     .Where(x => x.Active)
                     .Include(x => x.BrandIntegrations)
                     .Include(x => x.Stores)
                     .Where(x => x.BrandIntegrations.Any(y =>
-                        y.Active && y.IntegrationType == IntegrationTypes.SquareToFourthPosSales))
-                    .ToListAsync(context.CancellationToken);
+                        y.Active && y.IntegrationType == IntegrationTypes.SquareToFourthPosSales));
+                if (pilot != null) brandsQuery = pilot.ScopeBrands(brandsQuery);
+                var brands = await brandsQuery.ToListAsync(context.CancellationToken);
+                if (pilot != null && brands.Count != 1)
+                    throw new InvalidOperationException("The nightly pilot does not match an active Square sales brand.");
 
                 await SavePipelineEventAsync(
                     correlationId: jobCorrelationId,
@@ -106,7 +110,7 @@ namespace squareservice.pipeline.fourth.com.Job
 
                 foreach (var brand in brands)
                 {
-                    await ProcessBrandAsync(brand, jobCorrelationId, asOfUtc);
+                    await ProcessBrandAsync(brand, jobCorrelationId, asOfUtc, pilot);
                 }
 
                 await SavePipelineEventAsync(
@@ -129,18 +133,19 @@ namespace squareservice.pipeline.fourth.com.Job
                     exception: ex);
                 _logger.LogError(ex, "Square to Fourth hospitality sales job failed.");
                 Log.Error(ex, "Square to Fourth hospitality sales job failed.");
-                await _alertService.NotifyFailureAsync(new PipelineFailureAlert
+                await _alertService.NotifySafelyAsync(new PipelineFailureAlert
                 {
                     Scope = "Job",
                     DataType = "SquareToFourth",
                     Status = "Failed",
-                    Exception = ex
-                });
+                    CorrelationId = jobCorrelationId,
+                    FailureType = ex.GetType().Name
+                }, _logger);
                 throw;
             }
         }
 
-        private async Task ProcessBrandAsync(Brand brand, string jobCorrelationId, DateTimeOffset asOfUtc)
+        private async Task ProcessBrandAsync(Brand brand, string jobCorrelationId, DateTimeOffset asOfUtc, SquareSalesNightlyPilot pilot)
         {
             try
             {
@@ -152,6 +157,10 @@ namespace squareservice.pipeline.fourth.com.Job
                     eventType: "Started",
                     status: "Started",
                     message: "Started processing brand.");
+
+                var storeIntegrations = await GetActiveStoreIntegrationsAsync(brand, pilot);
+                if (pilot != null && storeIntegrations.Count != 1)
+                    throw new InvalidOperationException("The nightly pilot does not match its active Square store and location mapping.");
 
                 var squareCredential = await GetSquareCredentialAsync(brand);
                 var squareCredentialMode = string.IsNullOrWhiteSpace(squareCredential.RefreshToken)
@@ -178,7 +187,6 @@ namespace squareservice.pipeline.fourth.com.Job
                         baseUrlConfigured = !string.IsNullOrWhiteSpace(squareBaseUrl)
                     }));
 
-                var storeIntegrations = await GetActiveStoreIntegrationsAsync(brand);
                 await SavePipelineEventAsync(
                     brand: brand,
                     correlationId: jobCorrelationId,
@@ -220,7 +228,7 @@ namespace squareservice.pipeline.fourth.com.Job
                     message: "Read Square locations.");
 
                 var brandDataGenerator = new SquareToFourthCSVGenerator(accessToken, squareBaseUrl);
-                await brandDataGenerator.GatherDataForBrand();
+                await brandDataGenerator.GatherDataForBrand(allowHistoricalFallback: true);
                 var brandDataset = brandDataGenerator._squareBrandSalesDataset;
                 await SavePipelineEventAsync(
                     brand: brand,
@@ -228,10 +236,12 @@ namespace squareservice.pipeline.fourth.com.Job
                     dataType: "SquareToFourth",
                     stage: "SquareRead",
                     eventType: "CatalogAndTeamRead",
-                    status: "Succeeded",
+                    status: brandDataset.HistoricalLookupOnly ? "HistoricalLookupOnly" : "Succeeded",
                     sourceSystem: "Square",
                     itemCount: brandDataset?.entireCatalog?.Count(),
-                    message: "Read Square catalog and team data.",
+                    message: brandDataset.HistoricalLookupOnly
+                        ? "Square catalogue list unavailable. Require verified sale-version product reads for this run."
+                        : "Read Square catalog and team data.",
                     detailsJson: ToJson(new
                     {
                         catalogObjects = brandDataset?.entireCatalog?.Count() ?? 0,
@@ -253,7 +263,7 @@ namespace squareservice.pipeline.fourth.com.Job
                         brandDataGenerator,
                         SquareOAuthTokenMetadata.FromStoredValue(squareCredential.SupplimentalData2),
                         jobCorrelationId,
-                        asOfUtc);
+                        asOfUtc, pilot);
                 }
 
                 await SavePipelineEventAsync(
@@ -278,14 +288,15 @@ namespace squareservice.pipeline.fourth.com.Job
                     exception: ex);
                 _logger.LogError(ex, "Brand {BrandName} failed in Square to Fourth hospitality sales.", brand.Name);
                 Log.Error(ex, "Brand {BrandName} failed in Square to Fourth hospitality sales.", brand.Name);
-                await _alertService.NotifyFailureAsync(new PipelineFailureAlert
+                await _alertService.NotifySafelyAsync(new PipelineFailureAlert
                 {
                     Scope = "Brand",
                     BrandName = brand?.Name,
                     DataType = "SquareToFourth",
                     Status = "Failed",
-                    Exception = ex
-                });
+                    CorrelationId = jobCorrelationId,
+                    FailureType = ex.GetType().Name
+                }, _logger);
             }
         }
 
@@ -298,7 +309,8 @@ namespace squareservice.pipeline.fourth.com.Job
             SquareToFourthCSVGenerator brandDataGenerator,
             SquareOAuthTokenMetadata squareAuthorization,
             string jobCorrelationId,
-            DateTimeOffset asOfUtc)
+            DateTimeOffset asOfUtc,
+            SquareSalesNightlyPilot pilot)
         {
             var storeName = storeIntegration.Store?.Name ?? $"StoreIntegration-{storeIntegration.Id}";
             data.pipeline.fourth.com.Models.Configs.Store.FourthSalesApiStoreConfig fourthConfig = null;
@@ -327,6 +339,8 @@ namespace squareservice.pipeline.fourth.com.Job
                     throw new NoCreditsException($"Store '{storeName}' needs exactly one active Square location mapping.");
                 }
                 var squareConfig = squareConfigs[0];
+                if (pilot != null && !string.Equals(squareConfig.LocationId, pilot.SquareLocationId, StringComparison.Ordinal))
+                    throw new InvalidOperationException("The nightly pilot no longer matches its configured Square location.");
 
                 fourthConfig = storeIntegration.FourthSalesApiStoreConfigs.FirstOrDefault(x => x.Active);
 
@@ -341,7 +355,7 @@ namespace squareservice.pipeline.fourth.com.Job
                 var intakeConfig = _configuration.GetSection($"SquareToFourthTimesheets:NormalizedIntake:{storeIntegration.Id}");
                 try
                 {
-                    var mode = SquareOAuthReadScopes.AttendanceMode(intakeConfig.GetValue<bool>("Enabled"),
+                    var mode = pilot != null ? SquareAttendanceReadMode.Disabled : SquareOAuthReadScopes.AttendanceMode(intakeConfig.GetValue<bool>("Enabled"),
                         _configuration.GetValue<bool>($"SquareToFourthTimesheets:LegacyPreview:{storeIntegration.Id}:Enabled"),
                         squareAuthorization);
                     if (mode == SquareAttendanceReadMode.MissingTimecardConsent)
@@ -383,12 +397,41 @@ namespace squareservice.pipeline.fourth.com.Job
                 var startOverride = _configuration["SquareToFourthSales:OverrideStartUtc"];
                 var endOverride = _configuration["SquareToFourthSales:OverrideEndUtc"];
                 var hasSalesOverride = !string.IsNullOrWhiteSpace(startOverride) || !string.IsNullOrWhiteSpace(endOverride);
+                if (_uploadSalesCsv && !hasSalesOverride &&
+                    SquareWorkerSchedules.UnclosedPreviousDay(salesClock, asOfUtc) is DateOnly unclosed &&
+                    (pilot == null || pilot.Includes(unclosed)))
+                {
+                    (startDateUtc, endDateUtc) = salesClock.Window(unclosed);
+                    transactionDate = unclosed.ToDateTime(TimeOnly.MinValue);
+                    const string reason = "The sales job ran before the store's trading-day cutoff. No file was sent. Check the worker schedule.";
+                    await SavePipelineRunRecordAsync(brand, storeIntegration, squareLocationId, fourthConfig, "SalesCsv", "Held",
+                        startDateUtc, endDateUtc, transactionDate, 0, errorMessage: reason);
+                    await SavePipelineEventAsync(brand: brand, storeIntegration: storeIntegration, squareLocationId: squareLocationId,
+                        correlationId: jobCorrelationId, dataType: "SalesCsv", stage: "Window", eventType: "RunBeforeCutover", status: "Held",
+                        periodStartUtc: startDateUtc, periodEndUtc: endDateUtc, transactionDate: transactionDate, message: reason);
+                    await _alertService.NotifySafelyAsync(new PipelineFailureAlert
+                    {
+                        Scope = "Store", BrandName = brand.Name, StoreName = storeName, DataType = "SalesCsv",
+                        Status = "RunBeforeCutover", Summary = reason, CorrelationId = jobCorrelationId,
+                        PeriodStartUtc = startDateUtc, PeriodEndUtc = endDateUtc, TransactionDate = transactionDate
+                    }, _logger);
+                    return;
+                }
                 var normalSalesStart = GetConfiguredUtcDateTime("SquareToFourthSales:OverrideStartUtc", salesWindow.StartUtc);
                 var normalSalesEnd = GetConfiguredUtcDateTime("SquareToFourthSales:OverrideEndUtc", salesWindow.EndUtc);
                 startDateUtc = normalSalesStart;
                 endDateUtc = normalSalesEnd;
                 transactionDate = salesClock.TradingDate(normalSalesStart).ToDateTime(TimeOnly.MinValue);
+                if (pilot != null && !pilot.Includes(DateOnly.FromDateTime(transactionDate)))
+                {
+                    await SavePipelineEventAsync(brand: brand, storeIntegration: storeIntegration, squareLocationId: squareLocationId,
+                        correlationId: jobCorrelationId, dataType: "SalesCsv", stage: "Window", eventType: "BeforePilotStart", status: "Skipped",
+                        periodStartUtc: startDateUtc, periodEndUtc: endDateUtc, transactionDate: transactionDate,
+                        message: "Trading day is before the nightly pilot start. No sales file was generated or sent.");
+                    return;
+                }
                 var refundSettings = _configuration.GetSection($"SquareToFourthSales:RefundTracking:{storeIntegration.Id}");
+                var combineRefunds = pilot != null && !hasSalesOverride && refundSettings.GetValue<bool>("IncludeConfirmedInDailyFile");
                 var buildRefundPreview = !hasSalesOverride && refundSettings.GetValue<bool>("FourthPreviewEnabled");
                 var verifiedProductionLocation = squareAuthorization?.SquareOAuthApplicationId is > 0 &&
                     squareAuthorization.SquareEnvironment == SquareOAuthEnvironment.Production &&
@@ -397,7 +440,7 @@ namespace squareservice.pipeline.fourth.com.Job
                     squareLocation.Country?.ToString() == "GB" && squareLocation.Currency == Currency.Gbp;
                 var refundIntakeSucceeded = false;
                 if (!hasSalesOverride &&
-                    (refundSettings.GetValue<bool>("Enabled") || (buildRefundPreview && verifiedUkRefundScope)))
+                    (refundSettings.GetValue<bool>("Enabled") || ((combineRefunds || buildRefundPreview) && verifiedUkRefundScope)))
                 {
                     try
                     {
@@ -448,8 +491,31 @@ namespace squareservice.pipeline.fourth.com.Job
                 if (storeIntegration.FourthSalesApiStoreConfigs.Count(x => x.Active) > 1)
                     throw new InvalidOperationException("Multiple active Fourth sales mappings exist for this store integration. Keep exactly one active mapping.");
                 var salesDestination = new FourthSalesExportContext(squareLocation.Id, fourthConfig);
+                // Report list changes even before the first sale. This is not the sold-version
+                // lookup, a mapping approval, or a dependency of the dispatch gate.
+                if (!hasSalesOverride && _uploadSalesCsv && verifiedUkRefundScope &&
+                    bool.TryParse(_configuration["PipelineAlerts:Enabled"], out var watchGroups) && watchGroups)
+                {
+                    try
+                    {
+                        var snapshot = SquareGroupSnapshot.Capture(brand.Id, storeIntegration.Id, squareLocation.MerchantId,
+                            squareLocation.Id, brandDataGenerator._squareBrandSalesDataset);
+                        if (snapshot != null)
+                            await _alertService.NotifySafelyAsync(new PipelineFailureAlert
+                            {
+                                Scope = "Store", BrandName = brand.Name, StoreName = storeName,
+                                Status = "Square catalogue update", DataType = "Catalogue", Catalogue = snapshot,
+                                CorrelationId = jobCorrelationId
+                            }, _logger);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning("Catalogue notification unavailable for run {CorrelationId} ({FailureType}); sales checks unchanged.",
+                            jobCorrelationId, ex.GetType().Name);
+                    }
+                }
                 var refundHoldsSales = false;
-                if (buildRefundPreview)
+                if (buildRefundPreview && !combineRefunds)
                 {
                     refundHoldsSales = true;
                     var refundGateReason = !verifiedUkRefundScope ? "VerifiedUkSellerScopeRequired" : "RefundCheckpointIncomplete";
@@ -514,6 +580,22 @@ namespace squareservice.pipeline.fourth.com.Job
                     startDateUtc = salesStartDateUtc;
                     endDateUtc = salesEndDateUtc;
                     transactionDate = salesClock.TradingDate(salesStartDateUtc).ToDateTime(TimeOnly.MinValue);
+                    var alertOnZero = SalesAlertPolicy.AlertOnZero(
+                        _configuration[$"PipelineAlerts:ZeroSalesByStore:{storeIntegration.Id}"],
+                        _configuration["PipelineAlerts:AlertOnZeroSales"]);
+                    var alertOnWindow = SalesAlertPolicy.AlertOnWindow(recoveryPreview, hasSalesOverride,
+                        squareBaseUrl == SquareOAuthEnvironment.ProductionBaseUrl, verifiedProductionLocation, _uploadSalesCsv);
+                    Task AlertWindowAsync(SalesAlertNotice notice, string file = null)
+                    {
+                        if (notice == null || !alertOnWindow) return Task.CompletedTask;
+                        return _alertService.NotifySafelyAsync(new PipelineFailureAlert
+                        {
+                            Scope = "Store", BrandName = brand.Name, StoreName = storeName, DataType = "SalesCsv",
+                            Status = notice.Status, Summary = notice.Summary, CorrelationId = jobCorrelationId,
+                            PeriodStartUtc = salesStartDateUtc, PeriodEndUtc = salesEndDateUtc, TransactionDate = transactionDate,
+                            OutputFullPath = file
+                        }, _logger);
+                    }
                     var storeDataGenerator = new SquareToFourthCSVGenerator(accessToken, squareBaseUrl)
                     {
                         _squareBrandSalesDataset = brandDataGenerator._squareBrandSalesDataset
@@ -523,7 +605,7 @@ namespace squareservice.pipeline.fourth.com.Job
                         salesStartDateUtc,
                         salesEndDateUtc,
                         squareLocation,
-                        salesClock);
+                        salesClock, keepEmptyForAudit: combineRefunds);
                     var locationDataset = storeDataGenerator._squareLocationDatasets
                         .LastOrDefault(x => x.Location?.Id == squareLocation.Id);
                     var orderCount = locationDataset?.orders?.Count() ?? 0;
@@ -555,7 +637,37 @@ namespace squareservice.pipeline.fourth.com.Job
                         }),
                         exception: dataGatherResult.Exception);
 
-                    if (dataGatherResult.DataGatherResult == DataGatherResult.OrderEmpty)
+                    SquareDailyRefunds dailyRefunds = null;
+                    if (combineRefunds && !recoveryPreview && dataGatherResult.DataGatherResult != DataGatherResult.Error)
+                    {
+                        var missingRefundProducts = new List<string>();
+                        try
+                        {
+                            if (!verifiedUkRefundScope || !refundIntakeSucceeded)
+                                throw new InvalidDataException("RefundScopeOrCheckpointIncomplete");
+                            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+                            var earlier = new List<DateOnly>();
+                            dailyRefunds = await SquareDailyRefunds.PrepareAsync(_fourthPipelineContext, brand.Id,
+                                storeIntegration.Id, accessToken, squareBaseUrl, salesDestination, salesClock,
+                                DateOnly.FromDateTime(transactionDate), storeDataGenerator, deadline.Token, earlier.Add,
+                                missingRefundProducts.Add);
+                            foreach (var prior in earlier)
+                                await AlertWindowAsync(new("HistoricalRefundReview",
+                                    $"Check changed refund evidence for {prior:yyyy-MM-dd}. No previous file was resent."));
+                        }
+                        catch (Exception ex)
+                        {
+                            var reason = ex is InvalidDataException && ex.Message.All(char.IsAsciiLetterOrDigit) && ex.Message.Length <= 70
+                                ? ex.Message : "RefundVerificationUnavailable";
+                            var message = $"Entire store/day held including sales: {reason}. Review Square refund evidence before retrying."
+                                + SalesAlertPolicy.MissingProducts(missingRefundProducts);
+                            await AlertWindowAsync(new("RefundEvidenceHeld", message));
+                            await SavePipelineRunRecordAsync(brand, storeIntegration, squareLocationId, fourthConfig,
+                                "SalesCsv", "Held", salesStartDateUtc, salesEndDateUtc, transactionDate, 0, errorMessage: message);
+                            return;
+                        }
+                    }
+                    if (dataGatherResult.DataGatherResult == DataGatherResult.OrderEmpty && dailyRefunds?.Count is not > 0)
                     {
                         var captures = dataGatherResult.CompletedPaymentsWithoutSalesRows;
                         var status = captures > 0 ? "Held" : "SkippedNoData";
@@ -590,6 +702,10 @@ namespace squareservice.pipeline.fourth.com.Job
                             transactionDate: transactionDate,
                             itemCount: captures,
                             message: message);
+                        var emptyAlert = captures == 0 && refundHoldsSales
+                            ? new SalesAlertNotice("RefundEvidenceHeld", "Refund evidence needs review even though there are no sales rows. No file was sent.")
+                            : SalesAlertPolicy.EmptySource(captures, alertOnZero);
+                        await AlertWindowAsync(emptyAlert);
                         return;
                     }
 
@@ -601,6 +717,7 @@ namespace squareservice.pipeline.fourth.com.Job
                     }
 
                     var dataToSend = storeDataGenerator.CreateSalesRows(salesDestination).ToList();
+                    if (dailyRefunds != null) dataToSend.AddRange(dailyRefunds.Rows);
                     await SavePipelineEventAsync(
                         brand: brand,
                         storeIntegration: storeIntegration,
@@ -665,6 +782,7 @@ namespace squareservice.pipeline.fourth.com.Job
                             periodEndUtc: salesEndDateUtc,
                             transactionDate: transactionDate,
                             message: "Square data produced no Fourth sales rows.");
+                        await AlertWindowAsync(new("NoCsvRows", "Square returned source activity, but it produced no Fourth sales rows. No file was sent."));
                         return;
                     }
 
@@ -675,8 +793,10 @@ namespace squareservice.pipeline.fourth.com.Job
                     WriteCsv(dataToSend, csvFullPath);
                     var csvBytes = await File.ReadAllBytesAsync(csvFullPath);
                     var csvPayload = Encoding.UTF8.GetString(csvBytes);
-                    var tenderReport = SquareSalesTenderReconciliation.CheckCsv(storeDataGenerator._squareLocationDatasets, csvBytes);
-                    var detailReport = SquareSalesDetailReconciliation.CheckCsv(storeDataGenerator._squareLocationDatasets, csvBytes);
+                    var salesBytes = dailyRefunds?.SalesPrefix(csvBytes) ?? csvBytes;
+                    var tenderReport = SquareSalesTenderReconciliation.CheckCsv(storeDataGenerator._squareLocationDatasets, salesBytes);
+                    var detailReport = SquareSalesDetailReconciliation.CheckCsv(storeDataGenerator._squareLocationDatasets, salesBytes);
+                    var csvNetTenders = dataToSend.Where(x => x.TransactionTypeCode == "TENDER").Sum(x => x.TenderAmount);
                     await SavePipelineEventAsync(brand: brand, storeIntegration: storeIntegration,
                         squareLocationId: squareLocationId, fourthConfig: fourthConfig, correlationId: jobCorrelationId,
                         dataType: "SalesCsv", stage: "Reconciliation", eventType: "TenderReconciled",
@@ -791,30 +911,84 @@ namespace squareservice.pipeline.fourth.com.Job
                             outputFileName: csvName,
                             outputFullPath: csvFullPath,
                             message: "Generated Fourth sales CSV without upload.");
+                        if (alertOnWindow && bool.TryParse(_configuration["PipelineAlerts:Enabled"], out var enabled) && enabled)
+                        {
+                            SalesAlertNotice notice;
+                            try
+                            {
+                                var previewHolds = ReviewCsv();
+                                notice = previewHolds.Count == 0
+                                    ? SalesAlertPolicy.Preview(true, refundDispatchHeld, _uploadSalesCsv && posConnection == null,
+                                        csvNetTenders, alertOnZero)
+                                    : new("PreviewPayloadHeld", HoldMessage(previewHolds));
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogWarning("Could not run preview alert checks for run {CorrelationId} ({FailureType}); the saved preview is unchanged.",
+                                    jobCorrelationId, ex.GetType().Name);
+                                notice = new("PreviewChecksFailed", "The worker saved a preview, but could not complete the alert-only checks. No file was sent.");
+                            }
+                            await AlertWindowAsync(notice, csvName);
+                        }
                         return;
                     }
 
-                    PosGatewayGroupManifest groups = null;
-                    try
+                    string HoldMessage(List<string> holds) =>
+                        "No file was sent. Checks: " + string.Join(", ", holds) + "." +
+                        SalesAlertPolicy.MissingProducts(dataToSend
+                            .Where(r => SquarePosCsvStructure.NeedsCode(r.TransactionTypeCode) && string.IsNullOrWhiteSpace(r.SalesItemPLU))
+                            .Select(r => r.SalesItemDesc));
+
+                    List<string> ReviewCsv()
                     {
-                        using var payloadReader = new StringReader(csvPayload);
-                        groups = PosGatewayGroupManifest.Read(payloadReader);
+                        PosGatewayGroupManifest groups = null;
+                        try
+                        {
+                            using var payloadReader = new StringReader(csvPayload);
+                            groups = PosGatewayGroupManifest.Read(payloadReader);
+                        }
+                        catch (InvalidDataException) { /* Not a valid single store/day payload. */ }
+                        catch (CsvHelper.CsvHelperException) { /* Malformed CSV; never dispatch. */ }
+                        var holds = SquarePosPayloadPolicy.Review(tenderReport, detailReport, groups, csvBytes.LongLength,
+                            salesDestination, tradingDay, SquarePosCsvStructure.Check(csvBytes),
+                            SquareUkSalesCurrency.IsUkPoundPayload(storeDataGenerator._squareLocationDatasets)).ToList();
+                        var evidence = SquareDailySalesAudit.Compare(storeDataGenerator._squareLocationDatasets, salesBytes,
+                            salesStartDateUtc, salesEndDateUtc, tenderReport, detailReport);
+                        if (dailyRefunds != null) evidence = dailyRefunds.Include(evidence);
+                        if (evidence.RawIssueCount > 0) holds.Add("SquareSourceAnomalies");
+                        if (evidence.CsvRefundIssueCount > 0) holds.Add("RefundIdentityOrTenderMismatch");
+                        if (evidence.Measures.Any(x => x.Difference is decimal delta && delta != 0))
+                            holds.Add("DailyTotalsMismatch");
+                        return holds;
                     }
-                    catch (InvalidDataException) { /* Not a valid single store/day payload. */ }
-                    catch (CsvHelper.CsvHelperException) { /* Malformed CSV; never dispatch. */ }
-                    var payloadHolds = SquarePosPayloadPolicy.Review(tenderReport, detailReport, groups, csvBytes.LongLength,
-                        salesDestination, tradingDay, SquarePosCsvStructure.Check(csvBytes),
-                        SquareUkSalesCurrency.IsUkPoundPayload(storeDataGenerator._squareLocationDatasets)).ToList();
-                    var dailyEvidence = SquareDailySalesAudit.Compare(storeDataGenerator._squareLocationDatasets, csvBytes,
-                        salesStartDateUtc, salesEndDateUtc, tenderReport, detailReport);
-                    if (dailyEvidence.RawIssueCount > 0) payloadHolds.Add("SquareSourceAnomalies");
-                    if (dailyEvidence.CsvRefundIssueCount > 0) payloadHolds.Add("RefundIdentityOrTenderMismatch");
-                    if (dailyEvidence.Measures.Any(x => x.Difference is decimal difference && difference != 0))
-                        payloadHolds.Add("DailyTotalsMismatch");
+                    var payloadHolds = ReviewCsv();
+                    if (pilot != null && payloadHolds.Count == 0)
+                    {
+                        try
+                        {
+                            using var reviewDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                            var reviewOptions = new DbContextOptionsBuilder<FourthPipelineContext>()
+                                .UseSqlServer(_configuration.GetConnectionString("FourthSalesPipelineContext")).Options;
+                            await using var reviewDb = new FourthPipelineContext(reviewOptions);
+                            var refreshed = await SquarePosSalesPreview.BuildAsync(reviewDb, brand.Id, storeIntegration.Id,
+                                PosGatewayConnections.Production, tradingDay, salesClock.Cutover, asOfUtc, reviewDeadline.Token,
+                                includeDailyRefunds: combineRefunds);
+                            if (!await NightlySalesReconciliation.SaveMatchAsync(reviewDb, pilot, submission,
+                                posConnection.ApprovedMappingSha256, salesClock.Cutover, asOfUtc,
+                                brand.Name, storeIntegration.StoreId, storeName, refreshed, reviewDeadline.Token, dailyRefunds?.StockProof))
+                                payloadHolds.Add("NightlySquareApiReconciliationMismatch");
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning("Nightly Square API reconciliation failed for run {CorrelationId} ({FailureType}); delivery is held.",
+                                jobCorrelationId, ex.GetType().Name);
+                            payloadHolds.Add("NightlySquareApiReconciliationFailed");
+                        }
+                    }
                     if (!await SquareDailySalesDispatchReview.HasMatchingReviewAsync(_fourthPipelineContext, brand.Id,
                         storeIntegration.Id, squareLocationId, salesDestination.SiteLocationCode, salesStartDateUtc, salesEndDateUtc,
                         posConnection.ApprovedMappingSha256, submission.PayloadSha256))
-                        payloadHolds.Add("IndependentSquareReportMissingOrChanged");
+                        payloadHolds.Add("SquareApiReconciliationMissingOrChanged");
                     if (payloadHolds.Count != 0)
                     {
                         await SavePipelineRunRecordAsync(brand, storeIntegration, squareLocationId, fourthConfig, "SalesCsv", "Held",
@@ -824,6 +998,7 @@ namespace squareservice.pipeline.fourth.com.Job
                             fourthConfig: fourthConfig, correlationId: jobCorrelationId, dataType: "SalesCsv",
                             stage: "FourthUpload", eventType: "PayloadHeld", status: "Held", transactionDate: transactionDate,
                             message: "POS payload checks did not pass; no Fourth request was sent.", detailsJson: ToJson(payloadHolds));
+                        await AlertWindowAsync(new("PayloadHeld", HoldMessage(payloadHolds)), csvName);
                         return;
                     }
 
@@ -842,7 +1017,7 @@ namespace squareservice.pipeline.fourth.com.Job
                         throw new InvalidOperationException("POS Gateway dispatch requires exactly one full store-local trading day. Preview or backfill fragments may only generate CSV.");
 
                     submission.GatewayOrigin = gateway.Origin;
-                    var claim = await ledger.TryClaimAsync(submission, salesClock);
+                    var claim = await ledger.TryClaimWithPayloadAsync(submission, salesClock, csvBytes);
                     if (!claim.Acquired)
                     {
                         await SavePipelineRunRecordAsync(brand, storeIntegration, squareLocationId, fourthConfig, "SalesCsv", "Held",
@@ -854,6 +1029,7 @@ namespace squareservice.pipeline.fourth.com.Job
                             outputFileName: csvName, outputFullPath: csvFullPath, rowCount: dataToSend.Count,
                             message: $"POS Gateway dispatch held ({claim.ExistingStatus}); no upload. Reconcile the prior dispatch evidence before any correction.",
                             detailsJson: ToJson(claim.Evidence));
+                        await AlertWindowAsync(SalesAlertPolicy.DispatchHold(claim), csvName);
                         return;
                     }
 
@@ -871,6 +1047,7 @@ namespace squareservice.pipeline.fourth.com.Job
                             stage: "FourthUpload", eventType: "ApprovalChanged", status: PosSalesSubmissionLedger.HeldBeforeSend,
                             transactionDate: transactionDate, outputFileName: csvName, rowCount: dataToSend.Count,
                             message: "POS approval, credentials, mapping or reconciliation changed before upload. No Fourth request was sent.");
+                        await AlertWindowAsync(new("ApprovalChanged", "The route or reconciliation changed before upload. No file was sent."), csvName);
                         return;
                     }
                     using var uploadDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(5));
@@ -926,6 +1103,7 @@ namespace squareservice.pipeline.fourth.com.Job
                             dataToSend.Count,
                             transactionDate,
                             csvFullPath);
+                        await AlertWindowAsync(SalesAlertPolicy.ZeroNet(csvNetTenders, alertOnZero), csvName);
                         return;
                     }
 
@@ -948,7 +1126,8 @@ namespace squareservice.pipeline.fourth.com.Job
                         responseBody,
                         $"POS Gateway delivery: {deliveryStatus}. Reconcile before retrying.");
                     salesRunRecordAlreadySaved = true;
-                    await _alertService.NotifyFailureAsync(new PipelineFailureAlert
+                    salesAlertAlreadySent = true;
+                    await _alertService.NotifySafelyAsync(new PipelineFailureAlert
                     {
                         Scope = "Store",
                         BrandName = brand?.Name,
@@ -960,17 +1139,16 @@ namespace squareservice.pipeline.fourth.com.Job
                         TransactionDate = transactionDate,
                         OutputFullPath = csvFullPath,
                         FourthStatusCode = salesResult.StatusCode,
-                        FourthResponseBody = responseBody,
-                        Exception = new InvalidOperationException($"POS Gateway delivery: {deliveryStatus}.")
-                    });
-                    salesAlertAlreadySent = true;
+                        CorrelationId = jobCorrelationId,
+                        Summary = $"Fourth gateway outcome: {deliveryStatus}. Check the logged outcome before considering a resend."
+                    }, _logger);
 
                     throw new InvalidOperationException(
                         $"POS Gateway delivery for store '{storeName}': {deliveryStatus}. Reconcile before retrying.");
                 }
 
                 var recovery = _configuration.GetSection($"SquareToFourthSales:Recovery:{storeIntegration.Id}");
-                if (recovery.GetValue<bool>("Enabled") && !hasSalesOverride)
+                if (pilot == null && recovery.GetValue<bool>("Enabled") && !hasSalesOverride)
                 {
                     try
                     {
@@ -1002,6 +1180,34 @@ namespace squareservice.pipeline.fourth.com.Job
                     }
                 }
                 await ProcessSalesWindowAsync(normalSalesStart, normalSalesEnd, recoveryPreview: false);
+                // Historical follow-up is independent of today's file and never enters a dispatch path.
+                if (combineRefunds && verifiedUkRefundScope && _uploadSalesCsv &&
+                    squareAuthorization.SquareScopes?.Contains(SquareOAuthReadScopes.Inventory, StringComparer.Ordinal) == true)
+                {
+                    string summary = null;
+                    try
+                    {
+                        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                        using var reads = new SquareNightlyRefundReadSource(accessToken, squareLocationId, true);
+                        var changes = await SquareLateRestockReview.CheckAsync(_fourthPipelineContext, brand.Id,
+                            storeIntegration.Id, squareLocationId, salesClock.TradingDate(normalSalesStart), reads, deadline.Token);
+                        if (changes.Count > 0)
+                            summary = "Square changed previously inferred Skip Restock evidence for " +
+                                string.Join(", ", changes.Select(d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))) +
+                                ". Review the original combined file; no historical file was resent.";
+                    }
+                    catch (Exception)
+                    {
+                        summary = "The seven-day Skip Restock follow-up could not complete. Check prior refund evidence. No resend attempted.";
+                    }
+                    if (summary != null)
+                        await _alertService.NotifySafelyAsync(new PipelineFailureAlert
+                        {
+                            Scope = "Store", BrandName = brand.Name, StoreName = storeName, DataType = "SalesCsv",
+                            Status = "LateRestockReview", Summary = summary, CorrelationId = jobCorrelationId,
+                            PeriodStartUtc = normalSalesStart, PeriodEndUtc = normalSalesEnd, TransactionDate = transactionDate
+                        }, _logger);
+                }
             }
             catch (Exception ex)
             {
@@ -1041,7 +1247,7 @@ namespace squareservice.pipeline.fourth.com.Job
                 Log.Error(ex, "Store {StoreName} failed in Square to Fourth hospitality sales.", storeName);
                 if (!salesAlertAlreadySent)
                 {
-                    await _alertService.NotifyFailureAsync(new PipelineFailureAlert
+                    await _alertService.NotifySafelyAsync(new PipelineFailureAlert
                     {
                         Scope = "Store",
                         BrandName = brand?.Name,
@@ -1051,8 +1257,9 @@ namespace squareservice.pipeline.fourth.com.Job
                         PeriodStartUtc = startDateUtc == default ? null : startDateUtc,
                         PeriodEndUtc = endDateUtc == default ? null : endDateUtc,
                         TransactionDate = transactionDate == default ? DateTime.UtcNow.Date : transactionDate,
-                        Exception = ex
-                    });
+                        CorrelationId = jobCorrelationId,
+                        FailureType = ex.GetType().Name
+                    }, _logger);
                 }
             }
         }
@@ -1379,7 +1586,7 @@ namespace squareservice.pipeline.fourth.com.Job
 
                 _logger.LogError(ex, "Store {StoreName} failed in Square to Fourth timesheet XML generation.", storeName);
                 Log.Error(ex, "Store {StoreName} failed in Square to Fourth timesheet XML generation.", storeName);
-                await _alertService.NotifyFailureAsync(new PipelineFailureAlert
+                await _alertService.NotifySafelyAsync(new PipelineFailureAlert
                 {
                     Scope = "Store",
                     BrandName = brand?.Name,
@@ -1389,8 +1596,9 @@ namespace squareservice.pipeline.fourth.com.Job
                     PeriodStartUtc = startDateUtc,
                     PeriodEndUtc = endDateUtc,
                     TransactionDate = transactionDate,
-                    Exception = ex
-                });
+                    CorrelationId = jobCorrelationId,
+                    FailureType = ex.GetType().Name
+                }, _logger);
             }
         }
 
@@ -1418,14 +1626,14 @@ namespace squareservice.pipeline.fourth.com.Job
                 : SquareOAuthTokenService.ValidateSquareOrigin(_configuredSquareBaseUrl);
         }
 
-        private async Task<List<StoreIntegration>> GetActiveStoreIntegrationsAsync(Brand brand)
+        private async Task<List<StoreIntegration>> GetActiveStoreIntegrationsAsync(Brand brand, SquareSalesNightlyPilot pilot)
         {
             var storeIdsForBrand = brand.Stores
                 .Where(x => x.Active)
                 .Select(x => x.Id)
                 .ToList();
 
-            return await _fourthPipelineContext.StoreIntegrations
+            var storesQuery = _fourthPipelineContext.StoreIntegrations
                 .Include(x => x.FourthSalesApiStoreConfigs)
                 .Include(x => x.FourthWorkforceStoreConfig)
                 .Include(x => x.SquareEmployeeMappings)
@@ -1433,8 +1641,8 @@ namespace squareservice.pipeline.fourth.com.Job
                 .Include(x => x.SquareStoreConfigs)
                 .Where(x => x.IntegrationType == IntegrationTypes.SquareToFourthPosSales)
                 .Where(x => x.Active)
-                .Where(x => storeIdsForBrand.Contains(x.StoreId))
-                .ToListAsync();
+                .Where(x => storeIdsForBrand.Contains(x.StoreId));
+            return await (pilot == null ? storesQuery : pilot.ScopeStores(storesQuery)).ToListAsync();
         }
 
         private async Task SavePipelineRunRecordAsync(

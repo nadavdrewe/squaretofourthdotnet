@@ -34,14 +34,15 @@ else
         .field { margin-bottom: 17px; }label { display: block; margin-bottom: 7px; font-size: .86rem; font-weight: 700; }input[type="text"], input[type="password"] { width: 100%; min-height: 50px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font: inherit; }input:focus { outline: 3px solid rgba(18,106,80,.18); border-color: var(--green); }.remember { display: flex; align-items: center; gap: 9px; margin: 4px 0 21px; color: var(--muted); font-size: .88rem; }.remember label { margin: 0; font-weight: 500; }.button { width: 100%; min-height: 52px; border: 0; border-radius: 13px; background: #111; color: #fff; font: 700 1rem "DM Sans", sans-serif; cursor: pointer; }.button:hover { background: #292929; }.validation { margin-bottom: 16px; color: #9b3428; font-size: .88rem; }.validation ul { margin: 0; padding-left: 18px; }.security { margin: 19px 0 0; padding-top: 17px; border-top: 1px solid var(--line); color: var(--muted); font-size: .82rem; line-height: 1.45; }
         @@media (max-width: 500px) { body { padding: 14px; }.card { padding: 25px 21px; } }
     </style>
+<link rel="stylesheet" href="~/css/portal-contact.css" asp-append-version="true" />
 </head>
 <body>
     <main class="shell">
-        <div class="identity"><img src="https://images.ctfassets.net/1nw4q0oohfju/7ntgEwkWoRRGdTu91jr9yd/62d9d5b8a06107447c15cbbfffd2abb7/brand_black-f67a0600187e707deb22521e86452dd6746851870f815e9e454423b9e5b8a6d3.png" alt="Built with Square" /></div>
+        <div class="identity"><img src="~/images/brand/square-official.png" asp-append-version="true" alt="Built with Square" /></div>
         <section class="card">
-            <p class="eyebrow">Secure integration access</p>
-            <h1>Sign in</h1>
-            <p class="lede">Client owners can manage their integration and connect Square. Platform administrators retain access to system-wide settings.</p>
+            <p class="eyebrow">Square to Fourth</p>
+            <h1>Portal sign-in</h1>
+            <p class="lede">For administrators and client owners. Use your portal credentials, not your Square password.</p>
             <div asp-validation-summary="ModelOnly" class="validation"></div>
             <form asp-action="Login" method="post">
                 <input type="hidden" name="returnUrl" value="@returnUrl" />
@@ -50,10 +51,12 @@ else
                 <div class="remember"><input asp-for="RememberMe" /><label asp-for="RememberMe">Keep me signed in on this device</label></div>
                 <button type="submit" class="button">Sign in</button>
             </form>
-            <p class="security">Use the email and temporary password supplied during setup. Square authentication happens separately on Square during OAuth approval.</p>
+            <p class="security">Invited to connect a store? <a href="/square/connect">Enter your code</a>.<br />Checking deliveries? <a href="/NightlySales">Open nightly sales</a>.</p>
         </section>
     </main>
+    <script src="~/lib/jquery/dist/jquery.min.js" asp-append-version="true"></script>
     <partial name="_ValidationScriptsPartial" />
+<partial name="_WhatsApp" model='@("floating")' />
 </body>
 </html>
 }

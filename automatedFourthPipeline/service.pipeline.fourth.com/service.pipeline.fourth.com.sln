@@ -43,6 +43,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "squareservice.pipeline.four
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "service.pipeline.fourth.com", "service.pipeline.fourth.com\service.pipeline.fourth.com.csproj", "{C21FEC79-F76C-4AF8-A3E2-C49805DD181E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "tests.nightlydashboard", "tests.nightlydashboard\tests.nightlydashboard.csproj", "{56DDF6E9-0962-4813-BF36-25F3C446A3CE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -197,6 +199,18 @@ Global
 		{C21FEC79-F76C-4AF8-A3E2-C49805DD181E}.Release|x64.Build.0 = Release|Any CPU
 		{C21FEC79-F76C-4AF8-A3E2-C49805DD181E}.Release|x86.ActiveCfg = Release|Any CPU
 		{C21FEC79-F76C-4AF8-A3E2-C49805DD181E}.Release|x86.Build.0 = Release|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Debug|x64.Build.0 = Debug|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Debug|x86.Build.0 = Debug|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Release|x64.ActiveCfg = Release|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Release|x64.Build.0 = Release|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Release|x86.ActiveCfg = Release|Any CPU
+		{56DDF6E9-0962-4813-BF36-25F3C446A3CE}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

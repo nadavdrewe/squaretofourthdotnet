@@ -1,0 +1,72 @@
+@model domain.pipeline.fourth.com.Services.Fourth.SalesBreakdown
+@{
+    var available = Model.Missing == 0 && (Model.Files > 0 || (Model.Nights > 0 && Model.NoSales == Model.Nights));
+    string Money(decimal value) => available ? NightLabels.Money(value) : "—";
+    string Count(decimal value) => available ? value.ToString("#,0.#########",System.Globalization.CultureInfo.GetCultureInfo("en-GB")) : "—";
+}
+<section class="sales-report" aria-label="Sales breakdown">
+@if (Model.Missing > 0) {
+    <p class="notice caution" role="status">Totals withheld: @Model.Missing @(Model.Missing == 1 ? "delivery needs" : "deliveries need") verification. Check “Needs attention” in the delivery history.</p>
+} else if (!available) {
+    <div class="empty-report">
+        <svg class="report-art" viewBox="0 0 150 120" width="150" height="120" aria-hidden="true" fill="none">
+            <circle cx="72" cy="62" r="52" fill="#dfebff"/>
+            <g stroke="#99b6ef" stroke-width="2" stroke-linecap="round">
+                <path d="M12 40h10m-5-5v10m94-26h10m-5-5v10M8 104h134"/>
+                <rect x="35" y="23" width="64" height="76" rx="8" fill="#bfd4ff" transform="rotate(-10 67 61)"/>
+                <rect x="45" y="14" width="63" height="89" rx="8" fill="white"/>
+                <path d="M59 29h34M59 37h21M59 84h33"/>
+            </g>
+            <path d="M62 73V62m11 11V50m11 23V56" stroke="#4578eb" stroke-width="6" stroke-linecap="round"/>
+            <circle cx="107" cy="82" r="21" fill="#214da3" stroke="white" stroke-width="4"/>
+            <path d="M107 71v12l7 4" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div><p class="eyebrow">Sales breakdown</p><h2>No verified deliveries for this selection</h2>
+        <p>Sales totals appear when Fourth receives a file. A missing run does not mean zero sales.</p>
+        @if(Model.NoSales > 0){<p>Checked with no sales: @Model.NoSales of @Model.Nights store nights.</p>}</div>
+    </div>
+} else {
+    <div class="report-title"><h2>Sales breakdown</h2>
+    @if(Model.Nights > 0){<span>@Model.Files verified @(Model.Files == 1 ? "file" : "files") · @Model.NoSales store @(Model.NoSales == 1 ? "night" : "nights") with no sales</span>}</div>
+    @if(Model.Uncovered > 0){
+        <p class="notice caution" role="status"><strong>Partial totals.</strong> @Model.Uncovered of @Model.Nights store nights have no verified result. Only received or confirmed files are included.</p>
+    }
+<div class="sales-kpis">
+    <div><small>Net collected</small><strong>@Money(Model.Net)</strong><small>After refunds · includes tips</small></div>
+    <div><small>Orders</small><strong>@Count(Model.Orders)</strong><small>@Count(Model.Items) @(Model.Items == 1 ? "item" : "items") sold</small></div>
+    <div><small>Payments</small><strong>@Money(Model.Collected)</strong><small>@Count(Model.Payments) @(Model.Payments == 1 ? "payment" : "payments") before refunds</small></div>
+    <div><small>Refunds</small><strong>@Money(Model.Returned)</strong><small>@Count(Model.Refunds) @(Model.Refunds == 1 ? "refund" : "refunds") issued</small></div>
+</div>
+@if(ViewData["Overview"] is NightlyOverview overview){
+    <partial name="_Trends" model="overview" />
+    <partial name="_Highlights" model="overview" />
+}
+<div class="sales-panels">
+<section><h3>Sales &amp; adjustments</h3><dl>
+    <div><dt>Item gross · ex VAT</dt><dd>@Money(Model.ItemPaid - Model.ItemTax + Model.Discounts)</dd></div>
+    <div><dt>Discounts</dt><dd>@Money(Model.Discounts)</dd></div>
+    <div><dt>Items after discounts · ex VAT</dt><dd>@Money(Model.ItemPaid - Model.ItemTax)</dd></div>
+    <div><dt>Items after discounts · inc VAT</dt><dd>@Money(Model.ItemPaid)</dd></div>
+    <div><dt>Item VAT after voids</dt><dd>@Money(Model.ItemTax + Model.VoidTax)</dd></div>
+    <div><dt>Average order · items only</dt><dd>@(Model.Orders == 0 ? "—" : Money(decimal.Round(Model.ItemPaid / Model.Orders,2)))</dd></div>
+</dl></section>
+<section><h3>Payment mix · after refunds</h3>
+@{ var peak = Model.Methods.Values.Select(x => Math.Abs(x)).DefaultIfEmpty().Max(); }
+@if(peak > 0){<small>Bar lengths compare amounts with the largest payment method.</small>}
+<dl class="payment-bars">
+@foreach (var method in new[]{"CASH","CARD"}.Union(Model.Methods.Keys.OrderBy(x=>x))) {
+    <div><dt>@(method == "CASH" ? "Cash" : method == "CARD" ? "Card" : method.Replace('_',' '))</dt>
+    <dd>@Money(Model.Methods.TryGetValue(method,out var amount) ? amount : 0)
+    @if(amount != 0){
+        <meter class="method-bar @(amount < 0 ? "refund" : "")" aria-label="@method magnitude relative to largest method"
+            min="0" max="1" value="@((Math.Abs(amount)/peak).ToString(System.Globalization.CultureInfo.InvariantCulture))"></meter>
+    }
+    </dd></div>
+}
+</dl><h3>Included in payments</h3><dl>
+    <div><dt>Tips</dt><dd>@Money(Model.Tips)</dd></div>
+    <div><dt>Service charges</dt><dd>@Money(Model.Charges)</dd></div>
+</dl></section>
+</div>
+}
+</section>

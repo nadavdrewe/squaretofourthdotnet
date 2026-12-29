@@ -1,0 +1,85 @@
+@model NightlyOverview
+@{ ViewData["Title"] = "Nightly sales"; var iso = Model.End.ToString("yyyy-MM-dd"); var first = Model.Start.ToString("yyyy-MM-dd");
+var span = Model.End.DayNumber - Model.Start.DayNumber + 1;
+var history = new SalesHistoryFilter { From=Model.Start, Until=Model.End, StorePage=Model.Page, AllStores=Model.StoreId == null }.Routes;
+var next = DateOnly.FromDayNumber(Math.Min(Model.End.DayNumber+span,NightLabels.Today.DayNumber)); }
+<section class="merchant-hero">
+<div class="merchant-heading"><div><p class="eyebrow">Sales history</p><h1>Nightly sales</h1></div>
+<span class="period">@Model.Start.ToString("dd MMM") – @Model.End.ToString("dd MMM yyyy")</span></div>
+<p class="brand-name">@Model.Brand.Name</p>
+</section>
+<div class="filter-panel">
+@if (Model.Brands.Length > 1) {
+<form class="filters" method="get"><label>Brand<select name="brandId">@foreach(var b in Model.Brands){<option value="@b.Id" selected="@(b.Id == Model.Brand.Id)">@b.Name</option>}</select></label>
+<input type="hidden" name="from" value="@first" /><input type="hidden" name="until" value="@iso" /><button>View brand</button></form>
+}
+<form class="filters" id="sales-range" method="get"><input type="hidden" name="brandId" value="@Model.Brand.Id" />
+<label>Store<select name="storeId"><option value="">All stores</option>@foreach(var s in Model.Stores){<option value="@s.Id" selected="@(s.Id == Model.StoreId)">@s.Name</option>}</select></label>
+<label>From<input name="from" type="date" required value="@first" min="2000-01-01" max="@NightLabels.Today.ToString("yyyy-MM-dd")" /></label>
+<label>To (inclusive)<input name="until" type="date" required value="@iso" min="2000-01-01" max="@NightLabels.Today.ToString("yyyy-MM-dd")" /></label><button>Apply filters</button></form>
+<nav class="date-links" aria-label="Quick date ranges">
+@foreach(var days in new[]{1,7,30}){
+<a asp-route-brandId="@Model.Brand.Id" asp-route-storeId="@Model.StoreId" asp-route-from="@NightLabels.Today.AddDays(-days).ToString("yyyy-MM-dd")" asp-route-until="@NightLabels.Today.AddDays(-1).ToString("yyyy-MM-dd")" aria-current="@(span == days && Model.End == NightLabels.Today.AddDays(-1) ? "true" : null)">@(days == 1 ? "Yesterday" : $"Last {days} days")</a>
+}
+<small>Up to 31 days · UK time</small></nav>
+</div>
+@if(Model.Nights.Length == 0){<p class="notice">No stores are configured for this brand yet.</p>}
+else {
+<p class="range-label">@(span == 1 ? Model.End.ToString("dd MMM yyyy") : $"{Model.Start:dd MMM yyyy} – {Model.End:dd MMM yyyy}") · @(Model.StoreId == null && Model.Stores.Length > 1 ? $"All {Model.Stores.Length} stores" : Model.Nights[0].Store.Name)</p>
+ViewData["Overview"] = Model;
+<partial name="_Breakdown" model="Model.Breakdown" />
+<partial name="_Coverage" model="Model" />
+<section class="merchant-panel history-panel" id="history">
+<h2>Delivery history</h2>
+<div class="delivery-strip" aria-label="Delivery summary for the full selection">
+<div><strong>@Model.Nights.Count(n => n.HistoryStatus == "received")</strong> Delivered</div>
+<div><strong>@Model.Breakdown.NoSales</strong> No sales</div>
+<div><strong>@Model.Nights.Count(n => n.HistoryStatus == "attention")</strong> Needs attention</div>
+<div><strong>@Model.Nights.Count(n => n.Runs.Length == 0 && n.Receipts.Length == 0)</strong> No run recorded</div>
+</div>
+@if(Model.StorePages > 1){<p class="muted">Store page @Model.Page of @Model.StorePages. Totals include every selected store.</p>}
+@if(Model.StorePages > 1 && Model.Nights.Any(n => n.HistoryStatus == "attention")){
+<nav class="date-links" aria-label="Stores needing attention">
+    <strong>Review stores:</strong>
+    @foreach(var store in Model.Nights.Where(n => n.HistoryStatus == "attention").Select(n => n.Store).Distinct()){
+        <a asp-route-brandId="@Model.Brand.Id" asp-route-storeId="@store.Id" asp-route-from="@first" asp-route-until="@iso">@store.Name</a>
+    }
+</nav>
+}
+<div class="night-tools" hidden>
+    <label>Show nights<select id="night-status"><option value="">All statuses</option><option value="attention">Needs attention</option><option value="received">Delivered</option><option value="empty">No sales found</option><option value="missing">No run recorded</option><option value="other">Other runs</option></select></label>
+    <label>Activity<select id="night-activity"><option value="">All activity</option><option value="returned">Refunds issued</option><option value="discounts">Discounts applied</option><option value="free">Orders without payment</option><option value="negative">Negative net</option></select></label>
+    <label>Sort by<select id="night-sort"><option value="">Newest first</option><option value="net">Highest net</option><option value="orders">Most orders</option><option value="returned">Largest refunds</option><option value="discounts">Largest discounts</option></select></label>
+    <button type="button" class="secondary" id="reset-nights">Reset list</button>
+    <span role="status"></span>
+</div>
+<div class="scroll"><table class="history"><caption>@Model.Start.ToString("dd MMM") – @Model.End.ToString("dd MMM yyyy") · @Model.Brand.Name</caption>
+<thead><tr><th>Trading date</th><th>Store</th><th>Delivery status</th><th class="figure">Orders</th><th class="figure">Refunds</th><th class="figure">Net collected</th><th>Last recorded (UK)</th></tr></thead><tbody>
+@foreach (var n in Model.VisibleNights) {
+var status = n.HistoryStatus;
+<tr data-night="@status" data-figures="@(n.CanShowFigures ? System.Text.Json.JsonSerializer.Serialize(new {
+    net=n.Figures.Net, orders=n.Figures.Orders, returned=n.Figures.Returned, discounts=n.Figures.Discounts, free=n.OrdersWithoutPayments
+}) : null)"><td><a asp-action="Night" asp-all-route-data="@history" asp-route-storeId="@n.Store.Id" asp-route-day="@n.Day.ToString("yyyy-MM-dd")">@n.Day.ToString("ddd dd MMM")</a></td><td>@n.Store.Name</td>
+<td><span class="badge @n.Tone">@n.Summary</span>
+@if(n.Figures.Missing > 0){<small class="badge attention">Review · totals unavailable</small>}
+@if(n.CanShowFigures && n.Figures.Discounts > 0){<small>@NightLabels.Money(n.Figures.Discounts) discounts</small>}
+@if(n.OrdersWithoutPayments){<small>Orders without payment</small>}
+@if(n.Receipts.Length > 0){<small>@n.Receipts.Sum(r => (long)r.Rows) dispatch rows</small>}</td>
+<td class="figure" data-label="Orders">@(n.CanShowFigures ? n.Figures.Orders.ToString("N0") : "—")</td>
+<td class="figure" data-label="Refunds">@(n.CanShowFigures ? NightLabels.Money(n.Figures.Returned) : "—")</td>
+<td class="figure net" data-label="Net collected">@(n.CanShowFigures ? NightLabels.Money(n.Figures.Net) : "—")</td>
+<td class="recorded">@(n.At is DateTime at && at != default ? NightLabels.Time(at) : "—")</td></tr>
+}</tbody></table></div>
+</section>
+}
+<nav class="pager" aria-label="Navigate store history">
+@if(Model.Start.DayNumber - span >= new DateOnly(2000,1,1).DayNumber){<a asp-route-brandId="@Model.Brand.Id" asp-route-storeId="@Model.StoreId" asp-route-page="@Model.Page" asp-route-from="@Model.Start.AddDays(-span).ToString("yyyy-MM-dd")" asp-route-until="@Model.End.AddDays(-span).ToString("yyyy-MM-dd")">← Previous period</a>}
+@if(Model.End < NightLabels.Today){<a asp-route-brandId="@Model.Brand.Id" asp-route-storeId="@Model.StoreId" asp-route-page="@Model.Page" asp-route-from="@next.AddDays(1-span).ToString("yyyy-MM-dd")" asp-route-until="@next.ToString("yyyy-MM-dd")">Next period →</a>}
+@if(span != 7 || Model.End != NightLabels.Today.AddDays(-1)){<a asp-route-brandId="@Model.Brand.Id" asp-route-storeId="@Model.StoreId" asp-route-page="@Model.Page">Latest week</a>}
+@if(Model.StorePages > 1){<span>Stores · page @Model.Page of @Model.StorePages</span>
+if(Model.Page > 1){<a asp-route-brandId="@Model.Brand.Id" asp-route-from="@first" asp-route-until="@iso" asp-route-page="@(Model.Page-1)">Previous stores</a>}
+if(Model.Page < Model.StorePages){<a asp-route-brandId="@Model.Brand.Id" asp-route-from="@first" asp-route-until="@iso" asp-route-page="@(Model.Page+1)">More stores</a>}}
+</nav>
+<p class="muted">“No sales found” means the worker checked. “No run recorded” means there is no recorded check for that trading date.</p>
+<script src="~/js/night-filter.js" asp-append-version="true"></script>
+<script src="~/js/sales-charts.js" asp-append-version="true"></script>

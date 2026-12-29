@@ -24,10 +24,23 @@ namespace domain.pipeline.fourth.com.Services.Square
         Task<IReadOnlyList<SquareRefundStockMovement>> ReadStockAsync(PaymentRefund refund, Order returned, CancellationToken ct);
     }
 
-    public sealed record SquareNightlyRefundIssue(string RefundId, string Code);
+    public sealed record SquareInferredSkip(string RefundId, string ReturnOrderId, string VariationId,
+        string AdjustmentId, decimal Quantity);
+    public sealed record SquareRefundStockProof(string ReturnOrderId, string OriginalLineUid,
+        SquareRefundStockMovement Movement);
+    public sealed record SquareNightlyRefundIssue(string RefundId, string Code)
+    {
+        public string MissingProduct { get; init; }
+    }
     public sealed record SquareRefundPreviewItem(string Plu, string Description, string MajorGroup, string FamilyGroup, decimal UnitListPrice);
     public sealed record SquareRefundDayPreview(DateOnly TradingDate, IReadOnlyList<SquareFourthRefundPreview> Plans,
-        IReadOnlyList<SquareNightlyRefundIssue> Issues, byte[] Csv, int Rows);
+        IReadOnlyList<SquareNightlyRefundIssue> Issues, byte[] Csv, int Rows)
+    {
+        internal IReadOnlyList<TransactionDatasetRow> VerifiedRows { get; init; } = [];
+        internal IReadOnlyList<PaymentRefund> VerifiedRefunds { get; init; } = [];
+        internal IReadOnlyList<SquareInferredSkip> InferredSkips { get; init; } = [];
+        internal IReadOnlyList<SquareRefundStockProof> StockProof { get; init; } = [];
+    }
     public sealed record SquareNightlyRefundResult(bool SourceComplete, bool HoldSalesDispatch, IReadOnlyList<SquareRefundDayPreview> Days);
 
     /// <summary>Nightly review only. These bytes cannot be dispatched as a sales submission.</summary>
@@ -41,7 +54,8 @@ namespace domain.pipeline.fourth.com.Services.Square
             int storeIntegrationId, string merchantId, FourthSalesExportContext destination,
             SquareSalesTradingClock clock, DateOnly day, DateTimeOffset checkedAt,
             ISquareNightlyRefundSource source, bool inventoryConsented,
-            Func<OrderLineItem, SquareRefundPreviewItem> classifyItem, CancellationToken ct)
+            Func<OrderLineItem, SquareRefundPreviewItem> classifyItem, CancellationToken ct,
+            Func<Order, CancellationToken, Task> prepare = null)
         {
             var (start, end) = clock.Window(day);
             var checkpoint = await db.SquareRefundCheckpoints.AsNoTracking().SingleOrDefaultAsync(c =>
@@ -68,6 +82,9 @@ namespace domain.pipeline.fourth.com.Services.Square
             foreach (var group in selected.GroupBy(r => clock.TradingDate(DateTime.SpecifyKind(r.SquareCreatedAtUtc, DateTimeKind.Utc))))
             {
                 var plans = new List<SquareFourthRefundPreview>();
+                var verified = new List<PaymentRefund>();
+                var inferred = new List<SquareInferredSkip>();
+                var proof = new Dictionary<string, SquareRefundStockProof>(StringComparer.Ordinal);
                 var issues = new List<SquareNightlyRefundIssue>();
                 var rows = new List<TransactionDatasetRow>();
                 foreach (var observation in group)
@@ -112,17 +129,32 @@ namespace domain.pipeline.fourth.com.Services.Square
                         }
                         step = "InventoryEvidenceUnavailable";
                         var inventory = itemised ? await source.ReadStockAsync(refund, returned, ct) : [];
+                        var confirmation = itemised ? await source.ReadStockAsync(refund, returned, ct) : [];
                         step = "UnverifiedRefundMoneyItemsOrStock";
-                        // No operator skip-restock evidence is persisted yet. A successful
-                        // inventory read with no matching adjustment is not proof of skip.
+                        var skips = itemised ? SquareFourthRefundPlan.ConfirmStock(
+                            refund, original, returned, checkedAt, inventory, confirmation) : [];
                         var plan = SquareFourthRefundPlan.Build(destination.SquareLocationId, clock, refund, payment,
-                            original, returned, inventory, []);
+                            original, returned, inventory, skips);
                         if (plan.RefundTradingDate != group.Key) throw new InvalidOperationException();
+                        foreach (var movement in inventory)
+                        {
+                            var line = original.LineItems.Single(l => l.CatalogObjectId == movement.VariationId);
+                            if (!proof.TryAdd(movement.AdjustmentId, new(returned.Id, line.Uid, movement)))
+                                throw new InvalidOperationException("An inventory adjustment was attributed to two refunds.");
+                        }
                         plans.Add(plan);
                         step = "RefundTenderUnverifiedOrUnsupported";
                         var tenderType = VerifiedTenderType(refund, payment, original);
                         step = "RefundCatalogueIdentityUnavailable";
-                        rows.AddRange(ComposeRows(plan, original, destination, clock, classifyItem, tenderType));
+                        if (prepare != null) await prepare(original, ct);
+                        foreach (var skip in skips)
+                        {
+                            var variation = original.LineItems.Single(l => l.Uid == skip.OriginalLineUid).CatalogObjectId;
+                            var evidence = inventory.Single(m => m.VariationId == variation);
+                            inferred.Add(new(refund.Id, returned.Id, variation, evidence.AdjustmentId, evidence.Quantity));
+                        }
+                        verified.Add(refund);
+                        rows.AddRange(ComposeRows(plan, original, destination, clock, classifyItem, tenderType, issues));
                     }
                     catch (Exception ex) when (!ct.IsCancellationRequested && ex is
                         (InvalidOperationException or ArgumentException or OverflowException or System.Net.Http.HttpRequestException
@@ -141,7 +173,13 @@ namespace domain.pipeline.fourth.com.Services.Square
                     if (SquarePosCsvStructure.CheckRefundOnly(bytes).Count == 0) csv = bytes;
                     else issues.Add(new(null, "RefundCsvStructure"));
                 }
-                results.Add(new(group.Key, plans, issues, csv, csv == null ? 0 : rows.Count));
+                results.Add(new(group.Key, plans, issues, csv, csv == null ? 0 : rows.Count)
+                {
+                    VerifiedRows = csv == null ? [] : rows,
+                    VerifiedRefunds = csv == null ? [] : verified,
+                    InferredSkips = csv == null ? [] : inferred,
+                    StockProof = csv == null ? [] : proof.Values.OrderBy(p => p.Movement.AdjustmentId, StringComparer.Ordinal).ToArray()
+                });
             }
             // A prior-day correction is held in its own report. Only same-day refund
             // evidence holds today's sales here; the independent legacy refund gate stays.
@@ -173,7 +211,7 @@ namespace domain.pipeline.fourth.com.Services.Square
 
         private static TransactionDatasetRow[] ComposeRows(SquareFourthRefundPreview plan, Order original,
             FourthSalesExportContext destination, SquareSalesTradingClock clock, Func<OrderLineItem, SquareRefundPreviewItem> classifyItem,
-            string tenderType)
+            string tenderType, List<SquareNightlyRefundIssue> issues)
         {
             var rows = new List<TransactionDatasetRow>();
             var id = StableId(destination.SquareLocationId, plan.RefundId, "check");
@@ -182,6 +220,12 @@ namespace domain.pipeline.fourth.com.Services.Square
             {
                 var sourceLine = original.LineItems.Single(x => x.Uid == line.OriginalLineUid);
                 var item = classifyItem(sourceLine);
+                if (item != null && string.IsNullOrWhiteSpace(item.Plu))
+                {
+                    issues.Add(new(plan.RefundId, SquarePosCsvStructure.MissingProductCode)
+                        { MissingProduct = SquarePosCsvStructure.ProductLabel(item.Description) });
+                    continue; // Any issue suppresses the whole day's CSV, including otherwise valid lines.
+                }
                 if (item == null || new[] { item.Plu, item.Description, item.MajorGroup, item.FamilyGroup }
                     .Any(x => string.IsNullOrWhiteSpace(x) || x == SquareSalesCategory.Unclassified) || item.UnitListPrice < 0)
                     throw new InvalidOperationException();
@@ -197,7 +241,7 @@ namespace domain.pipeline.fourth.com.Services.Square
             }
             // Fourth confirmed separate later-day voids and an original-method negative
             // tender, with no original check reference. Closing values are totals.
-            // Keep this preview held until the amount-only VAT basis is confirmed.
+            // These are check boundaries within the daily file, not a second upload.
             var tender = Row(TransactionTypeCodes.TENDER, "tender", TransactionStartEndCodes.None, 0, 0, 0);
             tender.TenderTypeCode = tender.TenderTypeDesc = tenderType;
             tender.TenderAmount = tender.TenderAmountConv = -plan.RefundedPence / 100m;

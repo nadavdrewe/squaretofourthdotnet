@@ -23,6 +23,7 @@ namespace domain.pipeline.fourth.com.Models
         public DbSet<StoreIntegration> StoreIntegrations { get; set; }
         public DbSet<PipelineRunRecord> PipelineRunRecords { get; set; }
         public DbSet<PosSalesSubmission> PosSalesSubmissions { get; set; }
+        public DbSet<PosSalesSubmissionTotal> PosSalesSubmissionTotals { get; set; }
         public DbSet<PosGatewayConnection> PosGatewayConnections { get; set; }
         public DbSet<PosSalesReview> PosSalesReviews { get; set; }
         public DbSet<SquareRefundCheckpoint> SquareRefundCheckpoints { get; set; }
@@ -89,6 +90,8 @@ namespace domain.pipeline.fourth.com.Models
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<PosSalesSubmissionTotal>().HasOne(x => x.Submission).WithOne()
+                .HasForeignKey<PosSalesSubmissionTotal>(x => x.SubmissionId).OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<BackupCredential>(e =>
             {
                 e.HasKey(x => x.CredentialId);

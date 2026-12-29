@@ -3,6 +3,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using data.pipeline.fourth.com.Models;
 using domain.pipeline.fourth.com.Models;
@@ -19,6 +20,45 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
     {
         private static readonly DateTime Start = new(2026, 11, 18, 4, 0, 0, DateTimeKind.Utc);
         private static readonly DateTime End = Start.AddDays(1);
+
+        [TestCase("match", true)]
+        [TestCase("wrong-file", false)]
+        [TestCase("wrong-mapping", false)]
+        [TestCase("open", false)]
+        [TestCase("sandbox", false)]
+        [TestCase("no-sales", false)]
+        [TestCase("penny-off", false)]
+        [TestCase("unclassified", false)]
+        [TestCase("source-anomaly", false)]
+        [TestCase("missing-source-zero", false)]
+        [TestCase("missing-csv-zero", false)]
+        [TestCase("missing-issue-count", false)]
+        public void ApiOnlyDispatchEvidenceStillRequiresExactClosedReconciliation(string scenario, bool expected)
+        {
+            string[] keys = ["checks", "gross", "discounts", "net-items", "item-tax", "check-total", "tips",
+                "service-charges", "tender-count", "tenders", "refund-count", "refunds", "net-tenders"];
+            var metrics = keys.Select(key => new SquareDailyMeasure(key, key, key == "refunds" ? 0m : 7m,
+                key == "refunds" ? 0m : scenario == "penny-off" && key == "net-tenders" ? 6.99m : 7m)).ToArray();
+            var snapshot = JsonSerializer.Serialize(new
+            {
+                Environment = scenario == "sandbox" ? "Sandbox" : "Production",
+                Provisional = scenario == "open",
+                MappingSha256 = scenario == "wrong-mapping" ? "old-map" : "map",
+                PayloadSha256 = scenario == "wrong-file" ? "old-file" : "file",
+                Holds = scenario == "unclassified" ? new[] { "GroupClassification" } : Array.Empty<string>(),
+                Evidence = new SquareDailySalesEvidence(metrics, [], scenario == "source-anomaly" ? 1 : 0, 0)
+            });
+            var json = JsonNode.Parse(snapshot);
+            var evidence = json["Evidence"];
+            if (scenario == "missing-issue-count") evidence.AsObject().Remove("RawIssueCount");
+            if (scenario is "missing-source-zero" or "missing-csv-zero")
+            {
+                var refunds = evidence["Measures"].AsArray().Single(m => m["Key"].GetValue<string>() == "refunds").AsObject();
+                refunds.Remove(scenario == "missing-source-zero" ? "Square" : "Fourth");
+            }
+            SquareDailySalesDispatchReview.IsMatchingApiSnapshot(json.ToJsonString(), scenario == "no-sales" ? 0 : 52, "map", "file")
+                .ShouldBe(expected);
+        }
 
         [TestCase("match", SquareDailyCsvStatus.Reconciled)]
         [TestCase("penny", SquareDailyCsvStatus.NeedsReview)]
@@ -156,7 +196,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
         }
 
         [Test]
-        public async Task DispatchRequiresMatchingClosedProductionEvidenceAndNewestIndependentResult()
+        public async Task DispatchUsesTheExactClosedApiSnapshotWithoutDashboardOrManualEvidence()
         {
             await using var sql = new SqliteConnection("Data Source=:memory:");
             await sql.OpenAsync();
@@ -165,7 +205,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             var run = new PipelineRunRecord
             {
                 DataType = SquareDailySalesDispatchReview.Kind, BrandId = 1, StoreIntegrationId = 2, SquareLocationId = "loc",
-                FourthLocationCode = "site", PeriodStartUtc = Start, PeriodEndUtc = End, Status = "Preview"
+                FourthLocationCode = "site", PeriodStartUtc = Start, PeriodEndUtc = End, Status = "Preview", RowCount = 52
             };
             db.PipelineRunRecords.Add(run);
             await db.SaveChangesAsync();
@@ -178,47 +218,22 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             }
             Task<bool> Check(string hash = "csv-hash", int brand = 1) =>
                 SquareDailySalesDispatchReview.HasMatchingReviewAsync(db, brand, 2, "loc", "site", Start, End, "mapping-hash", hash);
-            var measures = new[] { ("checks", 1m), ("tenders", 5m), ("refunds", 0m), ("captured", 8.30m) };
+            string[] keys = ["checks", "gross", "discounts", "net-items", "item-tax", "check-total", "tips",
+                "service-charges", "tender-count", "tenders", "refund-count", "refunds", "net-tenders"];
+            var measures = keys.Select(key => new SquareDailyMeasure(key, key, 5m, 5m)).ToArray();
             var snapshot = new { Environment = "Production", Provisional = false,
                 PayloadSha256 = "csv-hash", MappingSha256 = "mapping-hash", Holds = Array.Empty<string>(),
-                Evidence = new { Measures = measures.Select(m => new { Key = m.Item1, Square = m.Item2 }) } };
-            await Add(SquareDailySalesDispatchReview.SnapshotEvent, snapshot);
+                Evidence = new SquareDailySalesEvidence(measures, [], 0, 0) };
             (await Check()).ShouldBeFalse();
             await Add(SquareDailySalesDispatchReview.ComparisonEvent, new { Matches = true, PayloadSha256 = "csv-hash" });
-            (await Check()).ShouldBeFalse(); // Historical three-field reports cannot release a file.
-            async Task Review(decimal capture) => await Add(SquareDailySalesDispatchReview.ComparisonEvent, new
-            {
-                Matches = true, PayloadSha256 = "csv-hash", Measures = measures.Select(m => new
-                { Key = m.Item1, SquareReport = m.Item1 == "captured" ? capture : m.Item2, Pulled = m.Item2 })
-            });
-            await Review(5m);
-            (await Check()).ShouldBeFalse(); // Cash received is not necessarily the total on closed checks.
-            await Review(8.30m);
+            (await Check()).ShouldBeFalse(); // A manual entry cannot replace API evidence.
+            await Add(SquareDailySalesDispatchReview.SnapshotEvent, snapshot);
             (await Check()).ShouldBeTrue();
             (await Check("different-file")).ShouldBeFalse();
             (await Check(brand: 3)).ShouldBeFalse();
             await Add(SquareDailySalesDispatchReview.ComparisonEvent, new { Matches = false, PayloadSha256 = "csv-hash" });
-            (await Check()).ShouldBeFalse();
-            await Review(8.30m);
-            (await Check()).ShouldBeTrue();
-            Task Dashboard(bool matched, decimal residual, string hash = "csv-hash") => Add(SquareDailySalesDispatchReview.DashboardEvent,
-                new { PayloadSha256 = hash, UnexplainedNet = residual, Comparison = new { Matched = matched, MismatchCount = matched ? 0 : 1 } });
-            await Dashboard(false, 0m);
-            (await Check()).ShouldBeFalse(); // A balanced day can still have a transaction mismatch.
-            await Review(8.30m);
-            (await Check()).ShouldBeFalse(); // A new manual check cannot bypass a known dashboard mismatch.
-            await Dashboard(true, .01m);
-            (await Check()).ShouldBeFalse();
-            await Dashboard(true, 0m, "different-file");
-            (await Check()).ShouldBeFalse();
-            await Dashboard(true, 0m);
-            (await Check()).ShouldBeTrue();
             await Add(SquareDailySalesDispatchReview.DashboardEvent, new { PayloadSha256 = "csv-hash", Failure = "Unreadable export" });
-            (await Check()).ShouldBeFalse();
-            await Review(8.30m);
-            (await Check()).ShouldBeFalse(); // Another type of review cannot clear a failed dashboard check.
-            await Dashboard(true, 0m);
-            (await Check()).ShouldBeTrue();
+            (await Check()).ShouldBeTrue(); // Dashboard history is not a dispatch dependency.
             await Add(SquareDailySalesDispatchReview.SnapshotEvent, snapshot);
             (await Check()).ShouldBeFalse(); // A duplicate snapshot is ambiguous, even when its contents agree.
         }

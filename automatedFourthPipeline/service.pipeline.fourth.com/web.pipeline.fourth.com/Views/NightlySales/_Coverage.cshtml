@@ -1,0 +1,26 @@
+@model NightlyOverview
+@{
+    var known = Model.Nights.Count(n => n.CanShowFigures);
+    var full = Model.Nights.Length;
+    var history = new SalesHistoryFilter { From=Model.Start, Until=Model.End, StorePage=Model.Page, AllStores=Model.StoreId == null }.Routes;
+}
+<section class="coverage chart-card">
+    <div class="report-title"><h2>Delivery coverage</h2><span>@known of @full store nights verified, including no-sales checks</span></div>
+    <div class="day-strip">
+    @foreach(var point in Model.ByDay){
+        var state = point.Attention > 0 || point.Known > 0 && point.Values == null ? "issue"
+            : point.Known == 0 ? "unknown" : point.Known < point.Nights ? "partial"
+            : point.Empty == point.Nights ? "quiet" : "done";
+        var date = point.Day.ToString("yyyy-MM-dd");
+        var description = $"{point.Label}: {point.Known}/{point.Nights} verified, {point.Empty} no sales, {point.Attention} needing attention";
+        if (point.Nights == 1) {
+            <a class="@state" asp-action="Night" asp-all-route-data="@history" asp-route-storeId="@point.StoreId"
+               asp-route-day="@date" aria-label="@description" title="@description">@point.Day.ToString("dd")</a>
+        } else {
+            <a class="@state" asp-action="Index" asp-route-brandId="@Model.Brand.Id" asp-route-storeId="@Model.StoreId"
+               asp-route-from="@date" asp-route-until="@date" asp-fragment="history" aria-label="@description" title="@description">@point.Day.ToString("dd")</a>
+        }
+    }
+    </div>
+    <div class="day-key"><span class="done">Delivered</span><span class="quiet">No sales</span><span class="partial">Partial</span><span class="issue">Review</span><span class="unknown">Unverified</span></div>
+</section>

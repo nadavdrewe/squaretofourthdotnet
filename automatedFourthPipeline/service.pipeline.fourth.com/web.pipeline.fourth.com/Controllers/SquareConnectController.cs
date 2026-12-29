@@ -36,8 +36,9 @@ namespace web.pipeline.fourth.com.Controllers
             var now = DateTime.UtcNow;
             var invite = await db.SquareConnectionInvites.AsNoTracking()
                 .Where(x => x.CodeHash == hash)
-                .Select(x => new { x.Id, x.ApplicationId, x.ExpiresAtUtc, x.RedeemedAtUtc, x.RevokedAtUtc }).SingleOrDefaultAsync(ct);
+                .Select(x => new { x.Id, x.ApplicationId, x.ExpiresAtUtc, x.RedeemedAtUtc, x.RevokedAtUtc, x.CompletedAtUtc }).SingleOrDefaultAsync(ct);
             if (invite == null) return CodeError("That code was not recognised. Copy the code from the latest Square connection invitation.");
+            if (invite.CompletedAtUtc.HasValue) return CodeError("This code was already used to connect Square. No further sign-in is needed.");
             if (invite.RevokedAtUtc.HasValue) return CodeError("This code was replaced or cancelled. Use the latest invitation, not an earlier one.");
             if (invite.ExpiresAtUtc <= now) return CodeError("This code has expired. Ask your administrator to generate a new Square connection invitation.");
             if (invite.RedeemedAtUtc is DateTime started && started > now.Subtract(SquareConnectionInvites.AttemptLifetime))

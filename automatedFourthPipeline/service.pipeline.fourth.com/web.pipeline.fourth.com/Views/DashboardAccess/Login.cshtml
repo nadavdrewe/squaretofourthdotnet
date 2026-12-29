@@ -1,0 +1,12 @@
+@{ Layout = null; }
+<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta name="referrer" content="no-referrer" /><title>Nightly sales · Square to Fourth</title><link rel="stylesheet" href="~/css/nightly-sales.css" asp-append-version="true" /><link rel="stylesheet" href="~/css/portal-contact.css" asp-append-version="true" />
+</head>
+<body class="nightly merchant-login"><main class="signin">
+<div class="merchant-brand"><partial name="_MerchantMark" /><span>Square to Fourth<small>Merchant dashboard</small></span></div>
+<h1>Nightly sales</h1>
+<p>See what went to Fourth, by store, trading day and receipt.</p>
+@if (ViewData["Notice"] is string notice) { <p role="alert" class="notice">@notice</p> }
+<form asp-controller="DashboardAccess" asp-action="Start" method="post"><button>Sign in with Square</button></form>
+<p class="muted">Use the Square account authorised for your business. Dashboard sign-in does not change your sales connection.</p>
+<a href="/">← Back to Square to Fourth</a></main><partial name="_WhatsApp" model='@("floating")' />
+</body></html>

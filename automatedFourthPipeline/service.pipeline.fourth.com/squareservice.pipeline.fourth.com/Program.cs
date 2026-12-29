@@ -33,6 +33,8 @@ namespace squareservice.pipeline.fourth.com
     {
         public static async Task<int> Main(string[] args)
         {
+            if (args.Any(x => x.StartsWith("--pos-totals", StringComparison.OrdinalIgnoreCase)))
+                return await PosTotalsCommand.Run(args);
             if (args.Any(x => x.Equals("--compare-pos-sales-correction", StringComparison.OrdinalIgnoreCase)))
                 return ComparePosSalesCorrection(args);
             if (args.Any(x => x.Equals("--preview-pos-sales", StringComparison.OrdinalIgnoreCase)))
@@ -333,7 +335,12 @@ namespace squareservice.pipeline.fourth.com
                     //services.AddHostedService<Worker>();
                     services.AddHostedService<QuartzHostedService>();
                     services.AddTransient<PushNightlyDataToSquareUSTimeZoneJob>();
-                    services.AddSingleton<IPipelineAlertService, PipelineAlertService>();
+                    services.AddSingleton<IPipelineAlertTransport, SmtpPipelineAlertTransport>();
+                    services.AddSingleton<PipelineAlertService>();
+                    services.AddSingleton<IPipelineAlertService>(provider => provider.GetRequiredService<PipelineAlertService>());
+                    services.AddHostedService(provider => provider.GetRequiredService<PipelineAlertService>());
+                    services.AddHostedService<NightlyPilotMonitor>();
+                    services.AddHostedService<StoreLaunchMonitor>();
                     services.AddDbContext<FourthPipelineContext>(options =>
                         options.UseSqlServer(hostContext.Configuration.GetConnectionString("FourthSalesPipelineContext")));
                     // Add Quartz services

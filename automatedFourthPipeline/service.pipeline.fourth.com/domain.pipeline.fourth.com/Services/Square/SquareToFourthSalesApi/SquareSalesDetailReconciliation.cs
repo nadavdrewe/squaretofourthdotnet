@@ -56,6 +56,9 @@ namespace domain.pipeline.fourth.com.Services.Square
                 count++;
                 if (issues.Count < 50) issues.Add(new(order, code, lineId, explanation));
             }
+            foreach (var row in rows.Where(r => SquarePosCsvStructure.NeedsCode(r.Type) && string.IsNullOrWhiteSpace(r.Plu)))
+                Flag(row.Order, SquarePosCsvStructure.MissingProductCode, row.Line,
+                    $"Missing Fourth product code on {row.Type}: {SquarePosCsvStructure.ProductLabel(row.Description)}");
             var byOrder = rows.ToLookup(x => x.Order, StringComparer.Ordinal);
             var checkedOrders = new HashSet<string>(StringComparer.Ordinal);
             foreach (var dataset in datasets)

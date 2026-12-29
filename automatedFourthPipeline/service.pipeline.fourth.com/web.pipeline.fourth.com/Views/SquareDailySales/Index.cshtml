@@ -28,11 +28,13 @@
                 <select asp-for="Input.Environment" class="form-control"><option>Production</option><option>Sandbox</option></select>
             </div>
         </div>
-        <p class="text-muted">Uses the store’s trading-day cutover. The Square API and CSV are compared automatically. Add the Square Dashboard Transactions export for an independent check. Open days are provisional.</p>
-        <div class="form-group"><label for="transactions">Square Transactions export (optional)</label>
+        <p class="text-muted">For stores with combined delivery, closed days include verified refunds in the same CSV as sales. Wait for the nightly refund check to finish before reconciling. Open days are provisional. A Square Dashboard export is optional.</p>
+        <details class="mb-3"><summary>Optional: compare a Square Transactions export</summary>
+        <div class="form-group mt-3"><label for="transactions">Transactions file (.csv or .tsv)</label>
             <input class="form-control" type="file" id="transactions" name="transactions" accept=".csv,.tsv" /></div>
         <div class="form-check mb-3"><input type="checkbox" id="confirmScope" name="confirmScope" value="true" class="form-check-input" />
             <label for="confirmScope" class="form-check-label">If attached: the export covers the entire trading window and only the selected location.</label></div>
+        </details>
         <button class="btn btn-primary" type="submit" disabled="@(Model.Stores == 0)">Run reconciliation checks</button>
     </form>
 </div></div>
@@ -46,7 +48,7 @@ else
         @foreach (var run in Model.Recent)
         {
             <tr><th scope="row">@run.Brand / @run.Store</th><td>@run.Day.ToString("dd MMM yyyy")</td><td>@run.Rows</td>
-            <td>@(run.Status == "Preview" ? "Preview — not sent" : "Held preview")</td><td><a asp-action="Details" asp-route-id="@run.Id">View evidence</a></td></tr>
+            <td><span class="badge badge-@(run.Status == "Preview" ? "secondary" : "danger")">@(run.Status == "Preview" ? "Preview — not sent" : "HOLD — not sent")</span></td><td><a asp-action="Details" asp-route-id="@run.Id">View evidence</a></td></tr>
         }
         </tbody>
     </table></div>

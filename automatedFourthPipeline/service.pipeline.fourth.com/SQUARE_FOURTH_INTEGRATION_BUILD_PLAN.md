@@ -10,6 +10,8 @@ This is the index and scope decision for all workstreams. Use the [remediation p
 
 ## Integration inventory
 
+Merchant access and delivery history: see the [nightly sales dashboard plan and release gates](NIGHTLY_SALES_DASHBOARD_PLAN.md). Seller dashboard sign-in is independent of the long-lived sales OAuth grant.
+
 | Integration | Direction and purpose | Decision / readiness |
 | --- | --- | --- |
 | **Square authorisation and onboarding** | Merchant authorises our app; the worker reads the seller's data with scoped Square tokens. | **Required foundation.** Portal/OAuth code exists. Prove production consent, token refresh and an authenticated Square read for an approved test merchant before relying on it. Not a Fourth data feed. |

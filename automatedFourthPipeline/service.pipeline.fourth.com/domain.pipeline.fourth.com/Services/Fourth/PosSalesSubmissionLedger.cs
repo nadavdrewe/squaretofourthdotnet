@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using com.fourth.pipeline.pos.Services.SalesApi;
@@ -23,14 +25,29 @@ namespace domain.pipeline.fourth.com.Services.Fourth
         public const string TradingWindowChanged = "TradingWindowChanged";
         public const string HeldBeforeSend = "HeldBeforeSend";
 
-        public async Task<PosSalesClaim> TryClaimAsync(PosSalesSubmission submission, SquareSalesTradingClock clock,
-            CancellationToken ct = default)
+        public const string ArchiveKind = "PosDispatchArchive";
+        public Task<PosSalesClaim> TryClaimAsync(PosSalesSubmission submission, SquareSalesTradingClock clock,
+            CancellationToken ct = default) => ClaimAsync(submission, clock, null, ct);
+
+        public Task<PosSalesClaim> TryClaimWithPayloadAsync(PosSalesSubmission submission, SquareSalesTradingClock clock,
+            byte[] bytes, CancellationToken ct = default)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length >= FourthPosGatewayClient.MaxCsvBytesExclusive ||
+                bytes.LongLength != submission.PayloadBytes ||
+                !string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), submission.PayloadSha256, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Archive must match the exact dispatch bytes.", nameof(bytes));
+            return ClaimAsync(submission, clock, new UTF8Encoding(false, true).GetString(bytes), ct);
+        }
+
+        private async Task<PosSalesClaim> ClaimAsync(PosSalesSubmission submission, SquareSalesTradingClock clock,
+            string archivedPayload, CancellationToken ct)
         {
             ArgumentNullException.ThrowIfNull(clock);
             if (submission.PeriodStartUtc.Kind != DateTimeKind.Utc || submission.PeriodEndUtc.Kind != DateTimeKind.Utc ||
                 submission.PeriodStartUtc >= submission.PeriodEndUtc)
                 throw new ArgumentException("POS dispatch requires a non-empty UTC trading window.", nameof(submission));
             var storeId = await ResolveStoreAsync(submission, ct);
+            var totals = archivedPayload == null ? null : PosSalesTotals.Capture(submission, storeId, archivedPayload);
 
             // The unique indexes still protect a matching date. Changing the cutover,
             // timezone or integration can evade that key but must not evade the UTC hold.
@@ -76,6 +93,33 @@ namespace domain.pipeline.fourth.com.Services.Fourth
                 existing = await FindHoldAsync(submission, storeId, ct);
                 if (existing == null) throw;
                 return new PosSalesClaim(false, existing.Reason, existing);
+            }
+            // Write in the same transaction as the claim, before any network request.
+            // A subsequent crash or uncertain response cannot erase the file evidence.
+            if (archivedPayload != null)
+            {
+                var archive = new PipelineRunRecord {
+                    BrandId = submission.BrandId, StoreId = storeId, StoreIntegrationId = submission.StoreIntegrationId,
+                    SquareLocationId = submission.SquareLocationId, FourthLocationCode = submission.FourthSiteCode,
+                    SourceSystem = "Square", TargetSystem = "Fourth", DataType = ArchiveKind, Status = "ArchivedBeforeSend",
+                    PeriodStartUtc = submission.PeriodStartUtc, PeriodEndUtc = submission.PeriodEndUtc,
+                    TransactionDate = submission.TradingDate.ToDateTime(TimeOnly.MinValue), RowCount = submission.RowCount,
+                    OutputFileName = submission.FileName, PayloadFormat = "csv", Payload = archivedPayload,
+                    WhenCreatedUTC = submission.ClaimedAtUtc, WhenUpdatedUTC = submission.ClaimedAtUtc
+                };
+                totals.SubmissionId = submission.Id;
+                db.PosSalesSubmissionTotals.Add(totals);
+                db.PipelineRunRecords.Add(archive);
+                try { await db.SaveChangesAsync(ct); }
+                catch
+                {
+                    // The worker may reuse the context to log the failure. Do not
+                    // leave an orphaned archive pending after transaction rollback.
+                    db.Entry(archive).State = EntityState.Detached;
+                    db.Entry(totals).State = EntityState.Detached;
+                    db.Entry(submission).State = EntityState.Detached;
+                    throw;
+                }
             }
             await transaction.CommitAsync(ct);
             return new PosSalesClaim(true, null);

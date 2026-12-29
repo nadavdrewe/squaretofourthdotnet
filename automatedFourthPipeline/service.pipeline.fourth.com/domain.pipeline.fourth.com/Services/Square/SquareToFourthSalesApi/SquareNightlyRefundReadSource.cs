@@ -41,6 +41,26 @@ namespace domain.pipeline.fourth.com.Services.Square
             });
         }
 
+        internal async Task<List<PaymentRefund>> IssuedAsync(DateTime start, DateTime end, CancellationToken ct)
+        {
+            var page = await _client.Refunds.ListAsync(new ListRefundsRequest
+            {
+                BeginTime = start.ToString("O", CultureInfo.InvariantCulture),
+                EndTime = end.ToString("O", CultureInfo.InvariantCulture),
+                LocationId = _location, Limit = 100
+            }, cancellationToken: ct);
+            var result = new List<PaymentRefund>();
+            await foreach (var refund in page)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!SquareDailySalesAudit.TrySquareInstant(refund.CreatedAt, out var issued) || refund.LocationId != _location)
+                    throw new InvalidOperationException("Refund scope unclear.");
+                if (issued.UtcDateTime >= start && issued.UtcDateTime < end && refund.Status is not ("FAILED" or "REJECTED"))
+                    result.Add(refund);
+            }
+            return result;
+        }
+
         public async Task<PaymentRefund> ReadRefundAsync(string id, CancellationToken ct)
         {
             var response = await _client.Refunds.GetAsync(new GetRefundsRequest { RefundId = id }, cancellationToken: ct);
@@ -76,6 +96,14 @@ namespace domain.pipeline.fourth.com.Services.Square
             if (matches.Length > 1 || (matches.Length == 1 && references.Count(r => r?.Id == matches[0].Id) != 1))
                 throw new InvalidOperationException("The return order contains an ambiguous inventory refund reference.");
             var legacyRefundId = matches.SingleOrDefault()?.Id;
+            // An alias may not override a conflicting order reference, amount or location.
+            var reference = references.Length == 1 ? references[0] : null;
+            if (references.Length > 0 && (reference == null ||
+                (reference.Id != refund.Id && legacyRefundId == null) ||
+                (!string.IsNullOrEmpty(reference.LocationId) && reference.LocationId != _location) ||
+                (reference.AmountMoney != null && (reference.AmountMoney.Amount != refund.AmountMoney?.Amount ||
+                    reference.AmountMoney.Currency != refund.AmountMoney?.Currency))))
+                throw new InvalidOperationException("The return order conflicts with the payment refund.");
             var variations = (returned.Returns ?? []).SelectMany(r => r.ReturnLineItems ?? [])
                 .Select(r => r.CatalogObjectId).Where(x => !string.IsNullOrWhiteSpace(x))
                 .Distinct(StringComparer.Ordinal).ToArray();
@@ -84,13 +112,12 @@ namespace domain.pipeline.fourth.com.Services.Square
             var created = SquareSalesTradingClock.ParseInstant(refund.CreatedAt);
             var updated = SquareSalesTradingClock.ParseInstant(refund.UpdatedAt);
             if (updated < created) throw new InvalidOperationException();
-            var range = new
-            {
-                After = created.AddDays(-1).UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                Before = updated.AddDays(2).UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
-            };
+            // A later stock-in can be recorded after the refund itself stops changing.
+            // Exhaust all available pages up to the time of each read.
+            var after = created.AddDays(-1).UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
             // Check errors on each response and bound pagination, including repeated empty pages.
             var result = new List<SquareRefundStockMovement>();
+            var unattributedStockIns = new HashSet<string>(StringComparer.Ordinal);
             var cursors = new HashSet<string>(StringComparer.Ordinal);
             string cursor = null;
             for (var page = 0; page < 12; page++)
@@ -102,32 +129,48 @@ namespace domain.pipeline.fourth.com.Services.Square
                 request.Content = JsonContent.Create(new
                 {
                     location_ids = new[] { _location }, catalog_object_ids = variations, types = new[] { "ADJUSTMENT" },
-                    updated_after = range.After, updated_before = range.Before, cursor, limit = 100
+                    updated_after = after, cursor, limit = 1000
                 });
                 using var reply = await _http.SendAsync(request, ct);
                 reply.EnsureSuccessStatusCode();
                 // This SDK version predates Square's 2026-07-15 removal of
                 // InventoryAdjustment.location_id. Read the pinned wire schema.
                 var response = await reply.Content.ReadFromJsonAsync<InventoryPage>(cancellationToken: ct);
-                if (response == null || response.Errors?.Length > 0) throw new InvalidOperationException();
-                foreach (var change in response.Changes ?? [])
+                if (response?.Changes == null || response.Errors?.Length > 0) throw new InvalidOperationException();
+                foreach (var change in response.Changes)
                 {
-                    var a = change.Adjustment;
-                    if (change.Type != "ADJUSTMENT" || a == null ||
+                    var a = change?.Adjustment;
+                    if (change?.Type != "ADJUSTMENT" || a == null ||
                         string.IsNullOrWhiteSpace(a.FromLocationId) || string.IsNullOrWhiteSpace(a.ToLocationId) ||
                         (a.FromLocationId != _location && a.ToLocationId != _location) ||
                         !variations.Contains(a.CatalogObjectId, StringComparer.Ordinal))
                         throw new InvalidOperationException();
+                    // A suffix alone can never prove a match. It can, however, indicate
+                    // an unresolved legacy stock-in, which must veto an inferred skip.
+                    var unprovedAlias = legacyRefundId == null && !string.IsNullOrWhiteSpace(a.RefundId) &&
+                        refund.Id.EndsWith("_" + a.RefundId, StringComparison.Ordinal);
+                    if ((string.IsNullOrWhiteSpace(a.RefundId) || unprovedAlias) &&
+                        a.ToState == "IN_STOCK" && (a.FromState is "RETURNED_BY_CUSTOMER" or "SOLD" || a.Reason?.Type == "RETURNED"))
+                        unattributedStockIns.Add(a.CatalogObjectId);
                     if (a.RefundId != refund.Id && (legacyRefundId == null || a.RefundId != legacyRefundId)) continue;
                     if (a.FromLocationId != _location || a.ToLocationId != _location ||
                         !decimal.TryParse(a.Quantity, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var quantity) ||
                         quantity <= 0)
                         throw new InvalidOperationException();
                     // Keep the canonical ID downstream so the planner and replay keys do not change.
-                    result.Add(new(a.Id, refund.Id, a.ToLocationId, a.CatalogObjectId, a.FromState, a.ToState, quantity));
+                    if (a.Reason != null && (a.Reason.Type != "RETURNED" || a.ToState != "IN_STOCK"))
+                        throw new InvalidOperationException("The adjustment reason conflicts with the return.");
+                    result.Add(new(a.Id, refund.Id, a.ToLocationId, a.CatalogObjectId, a.FromState, a.ToState,
+                        quantity, a.CreatedAt, a.Reason?.Type, a.RefundId));
                 }
-                if (string.IsNullOrWhiteSpace(response.Cursor)) return result;
-                if (!cursors.Add(response.Cursor)) throw new InvalidOperationException();
+                if (string.IsNullOrEmpty(response.Cursor))
+                {
+                    if (result.Any(m => m.ToState == "RETURNED_BY_CUSTOMER" && unattributedStockIns.Contains(m.VariationId) &&
+                        !result.Any(other => other.VariationId == m.VariationId && other.ToState == "IN_STOCK")))
+                        throw new InvalidOperationException("A possible stock-in lacks a refund reference.");
+                    return result;
+                }
+                if (string.IsNullOrWhiteSpace(response.Cursor) || !cursors.Add(response.Cursor)) throw new InvalidOperationException();
                 cursor = response.Cursor;
             }
             throw new InvalidOperationException("Inventory scope could not be exhausted.");
@@ -137,12 +180,15 @@ namespace domain.pipeline.fourth.com.Services.Square
 
         private sealed record InventoryPage(InventoryChange[] Changes, JsonElement[] Errors, string Cursor);
         private sealed record InventoryChange(string Type, InventoryAdjustment Adjustment);
+        private sealed record AdjustmentReason(string Type);
         private sealed record InventoryAdjustment(string Id, string Quantity,
+            [property: JsonPropertyName("reason_id")] AdjustmentReason Reason,
             [property: JsonPropertyName("refund_id")] string RefundId,
             [property: JsonPropertyName("from_location_id")] string FromLocationId,
             [property: JsonPropertyName("to_location_id")] string ToLocationId,
             [property: JsonPropertyName("catalog_object_id")] string CatalogObjectId,
             [property: JsonPropertyName("from_state")] string FromState,
-            [property: JsonPropertyName("to_state")] string ToState);
+            [property: JsonPropertyName("to_state")] string ToState,
+            [property: JsonPropertyName("created_at")] string CreatedAt);
     }
 }

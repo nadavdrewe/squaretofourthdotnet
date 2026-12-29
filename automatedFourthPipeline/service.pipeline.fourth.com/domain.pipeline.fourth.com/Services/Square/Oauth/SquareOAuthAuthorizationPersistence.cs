@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
@@ -78,9 +79,13 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
             CancellationToken ct = default)
         {
             if (!MatchesPending(credential, nonce, utcNow, out var pending)) return false;
-            if (pending.InviteId is int inviteId &&
-                !await SquareConnectionInvites.CanCompleteAsync(db, inviteId, credential.BrandId.Value,
-                    pending.SquareOAuthApplicationId.Value, pending.CreatedAtUtc, ct)) return false;
+            if (pending.InviteId is int inviteId)
+            {
+                var invite = await SquareConnectionInvites.FindCompletableAsync(db, inviteId, credential.BrandId.Value,
+                    pending.SquareOAuthApplicationId.Value, pending.CreatedAtUtc, ct);
+                if (invite == null || !InvitationMatches(invite, pending.Scopes, pending.ExpectedMerchantId, pending.Environment) ||
+                    !await SquareConnectionInvites.HasCurrentTargetAsync(db, invite, ct)) return false;
+            }
             var count = await db.CredentialsPool.Where(x => x.Id == credential.Id && !x.Active && x.StoreId == null &&
                     x.CredentialType == CredentialTypes.SquareApi && x.BrandId == credential.BrandId &&
                     x.ClientId == credential.ClientId && x.BaseEndpoint == credential.BaseEndpoint &&
@@ -119,17 +124,21 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
             if (await SquareOAuthRevocationPersistence.WasRevokedSinceAsync(db, applicationId, environment,
                 result.MerchantId, credential.WhenCreatedUTC, ct))
                 return SquareOAuthActivationOutcome.NoLongerAvailable;
-            if (connectionInviteId is int inviteId &&
-                (!await SquareConnectionInvites.CanCompleteAsync(db, inviteId, brandId, applicationId, credential.WhenCreatedUTC, ct) ||
-                 await SquareConnectionInvites.AlreadyBoundAsync(db, brandId, ct)))
-                return SquareOAuthActivationOutcome.NoLongerAvailable;
+            SquareConnectionInvite invite = null;
+            if (connectionInviteId is int inviteId)
+            {
+                invite = await SquareConnectionInvites.FindCompletableAsync(db, inviteId, brandId, applicationId, credential.WhenCreatedUTC, ct);
+                if (invite == null || !InvitationMatches(invite, scopes, result.MerchantId, environment) ||
+                    !await SquareConnectionInvites.HasCurrentTargetAsync(db, invite, ct))
+                    return SquareOAuthActivationOutcome.NoLongerAvailable;
+            }
 
             var existing = await brandCredentials.Where(x => x.Id != credentialId && (x.Active || x.SupplimentalData2 != null))
                 .OrderByDescending(x => x.Id).ToListAsync(ct);
             // Preserve seller ownership across reconnects, even if the previous token is inactive.
             var previous = existing.FirstOrDefault(x => !string.IsNullOrWhiteSpace(
                 SquareOAuthTokenMetadata.FromStoredValue(x.SupplimentalData2)?.SquareMerchantId));
-            if (SquareOAuthReadScopes.HasInventory(scopes) &&
+            if (SquareOAuthReadScopes.HasInventory(scopes) && invite == null &&
                 (previous == null || !previous.Active || previous.ClientId != clientId ||
                     SquareOAuthTokenMetadata.FromStoredValue(previous.SupplimentalData2)?.SquareOAuthApplicationId != applicationId))
                 return SquareOAuthActivationOutcome.NoLongerAvailable;
@@ -170,9 +179,20 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
             db.BackupCredentials.Add(backup);
             await db.SaveChangesAsync(ct);
             await db.BackupCredentials.Where(x => x.BrandId == brandId && x.CredentialId != credentialId).ExecuteDeleteAsync(ct);
+            if (invite != null)
+            {
+                var completedAt = DateTime.UtcNow;
+                await db.SquareConnectionInvites.Where(x => x.Id == invite.Id)
+                    .ExecuteUpdateAsync(x => x.SetProperty(i => i.CompletedAtUtc, completedAt), ct);
+            }
             await transaction.CommitAsync(ct);
             return SquareOAuthActivationOutcome.Connected;
         }
+
+        private static bool InvitationMatches(SquareConnectionInvite invite, string[] scopes, string merchantId, string environment) =>
+            invite.Environment == environment && (invite.ExpectedMerchantId == null || invite.ExpectedMerchantId == merchantId) &&
+            scopes != null && new HashSet<string>(scopes, StringComparer.Ordinal)
+                .SetEquals(SquareOAuthReadScopes.ForConsent(invite.IncludeAttendance, invite.IncludeInventory));
 
         internal static Task LockBrandAsync(FourthPipelineContext db, IDbContextTransaction transaction, int brandId, CancellationToken ct) =>
             db.Database.IsSqlServer()

@@ -31,6 +31,18 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
                 (origin, token, cancel) => Client(origin, token, _client).OAuth.RetrieveTokenStatusAsync(cancellationToken: cancel),
                 (origin, token, cancel) => Client(origin, token, _client).Locations.ListAsync(cancellationToken: cancel), requiredLocationId);
 
+        public async Task<string> ResolveInventoryLocationAsync(ObtainTokenResponse grant, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(grant?.AccessToken) || string.IsNullOrWhiteSpace(grant.MerchantId))
+                throw new SquareWorkerProbeRejectedException("Square did not return a complete seller authorization.");
+            var reply = await ReadLocationsAsync(SquareOAuthEnvironment.ProductionBaseUrl, grant.AccessToken, ct);
+            var location = reply?.Errors?.Any() == true ? null : reply?.Locations
+                ?.Where(x => x != null && x.MerchantId == grant.MerchantId && !string.IsNullOrWhiteSpace(x.Id) &&
+                    x.Country?.ToString() == "GB" && x.Currency?.ToString() == "GBP" && x.Status?.ToString() == "ACTIVE")
+                .OrderBy(x => x.Id, StringComparer.Ordinal).FirstOrDefault();
+            return location?.Id ?? throw new SquareWorkerProbeRejectedException("Square did not confirm an active UK location using GBP for this seller.");
+        }
+
         // Read-only, even though Square specifies POST for its batch query. No counts or changes are returned to the caller.
         public async Task RequireInventoryReadAsync(string token, string verifiedLocationId, CancellationToken ct)
         {

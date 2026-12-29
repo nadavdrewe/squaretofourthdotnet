@@ -300,13 +300,14 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             groupReport.UnclassifiedRows.ShouldBe(0);
             var financialCheck = SquareSalesDetailReconciliation.CheckCsv(generator._squareLocationDatasets,
                 System.Text.Encoding.UTF8.GetBytes(writer.ToString()));
-            financialCheck.Sample.Select(x => x.Code).ShouldBe(new[] { "ChargedModifierAllocationUnverified" });
+            // The fixture's cheese modifier has neither a code nor a verifiable allocation.
+            financialCheck.Sample.Select(x => x.Code).ShouldBe(new[] { "MissingProductCode", "ChargedModifierAllocationUnverified" });
             var payload = System.Text.Encoding.UTF8.GetBytes(writer.ToString());
             var tenderCheck = SquareSalesTenderReconciliation.CheckCsv(generator._squareLocationDatasets, payload);
             tenderCheck.RefundTenders.ShouldBe(1);
             SquarePosPayloadPolicy.Review(tenderCheck, financialCheck, groupReport, payload.LongLength, destination,
                 new DateOnly(2026, 4, 18), SquarePosCsvStructure.Check(payload), true).ShouldContain("RefundFormatNotApproved");
-            SquarePosCsvStructure.Check(payload).ShouldBeEmpty();
+            SquarePosCsvStructure.Check(payload).ShouldBe(new[] { "MissingProductCode" });
             using var reader = new CsvHelper.CsvReader(new StringReader(writer.ToString()), CultureInfo.InvariantCulture);
             reader.Read().ShouldBeTrue();
             reader.ReadHeader();
@@ -426,6 +427,23 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             var text = $"{header}{open}{middle}{close}";
             SquarePosCsvStructure.Check(System.Text.Encoding.UTF8.GetBytes(text)).ShouldContain(hold);
             SquarePosCsvStructure.Check(System.Text.Encoding.UTF8.GetBytes(header + open)).ShouldContain("CheckStructure");
+        }
+
+        [TestCase("SALES_ITEM")]
+        [TestCase("DISC_ITEM")]
+        [TestCase("MODIFIER_ITEM")]
+        [TestCase("VOID_ITEM")]
+        [TestCase("VOID_ERROR")]
+        public void RequiresProductCodesEvenForZeroValueRows(string type)
+        {
+            const string header = "TransactionId,CheckCode,Time,RecordActivityCode,TransactionTypeCode,TransactionStartEnd,TenderTypeCode,SalesItemPLU,PricePaid\n";
+            const string open = "open,check,09:00:00,1,TAB_OPEN,1,,,0\n";
+            const string close = "close,check,09:01:00,3,TAB_CLOSE,2,,,0\n";
+            byte[] Bytes(string code) => System.Text.Encoding.UTF8.GetBytes(
+                $"{header}{open}item,check,09:00:02,2,{type},0,,{code},0\n{close}");
+            SquarePosCsvStructure.Check(Bytes("0001")).ShouldBeEmpty();
+            SquarePosCsvStructure.Check(Bytes(" ")).ShouldBe(new[] { "MissingProductCode" });
+            SquarePosCsvStructure.Check(Bytes("")).ShouldBe(new[] { "MissingProductCode" });
         }
 
         [TestCase(false, 0, false)]
@@ -560,7 +578,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                 Taxes = taxes, TotalMoney = Money(gross), TotalTaxMoney = Money(vat),
                 Discounts = scenario == "discounted" ? [new OrderLineItemDiscount { Uid = "discount", Name = "Discount", AppliedMoney = Money(1) }] : [],
                 Tenders = [new Tender { Id = "cash", Type = TenderType.Cash, AmountMoney = Money(gross) }],
-                LineItems = [new OrderLineItem { Uid = "line", Name = "Pastrami", Quantity = "1", BasePriceMoney = Money(820),
+                LineItems = [new OrderLineItem { Uid = "line", Name = "Pastrami", CatalogObjectId = "pastrami", Quantity = "1", BasePriceMoney = Money(820),
                     TotalMoney = Money(gross), TotalTaxMoney = Money(vat),
                     TotalDiscountMoney = Money(scenario == "discounted" ? 1 : 0),
                     AppliedDiscounts = scenario == "discounted" ? [new OrderLineItemAppliedDiscount { DiscountUid = "discount", AppliedMoney = Money(1) }] : [],
@@ -572,7 +590,8 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             var generator = new SquareToFourthCSVGenerator("unused")
             {
                 _squareBrandSalesDataset = new SquareBrandSalesDataset
-                { allProductVariations = [], allItems = [], allCategories = [] }
+                { allProductVariations = [new CatalogObjectItemVariation { Id = "pastrami",
+                    ItemVariationData = new CatalogItemVariation { Sku = "PASTRAMI" } }], allItems = [], allCategories = [] }
             };
             generator._squareLocationDatasets.Add(new SquareLocationSalesDataset
             {

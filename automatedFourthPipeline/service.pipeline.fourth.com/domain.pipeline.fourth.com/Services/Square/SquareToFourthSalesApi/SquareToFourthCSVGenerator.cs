@@ -19,6 +19,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using com.fourth.pipeline.pos.Model;
@@ -34,6 +35,7 @@ namespace domain.pipeline.fourth.com.Services.Square
         RefundsService refundsService;
         EmployeesService employeesService;
         CatalogService catalogService;
+        private readonly SquareHistoricalSalesCatalog _historicalCatalog;
 
         //for api access
         string _squareToken;
@@ -53,6 +55,8 @@ namespace domain.pipeline.fourth.com.Services.Square
             refundsService = new RefundsService(_squareToken, squareBaseUrl, salesHttpClient);
             employeesService = new EmployeesService(_squareToken, squareBaseUrl, salesHttpClient);
             catalogService = new CatalogService(_squareToken, squareBaseUrl, salesHttpClient);
+            _historicalCatalog = new SquareHistoricalSalesCatalog(squareToken,
+                squareBaseUrl ?? Oauth.SquareOAuthEnvironment.ProductionBaseUrl, salesHttpClient);
         }
 
 
@@ -61,7 +65,9 @@ namespace domain.pipeline.fourth.com.Services.Square
         /// </summary>
         /// <param name="startUTC"></param>
         /// <param name="endUTC"></param>
-        public async Task GatherDataForBrand()
+        public Task GatherDataForBrand() => GatherDataForBrand(allowHistoricalFallback: false);
+
+        public async Task GatherDataForBrand(bool allowHistoricalFallback)
         {
             var dataSet = new SquareBrandSalesDataset();
             //emps
@@ -70,13 +76,21 @@ namespace domain.pipeline.fourth.com.Services.Square
 
             //get all prods
             //list products
-            var catalog = await catalogService.GetCatalog();
+            IEnumerable<CatalogObject> catalog;
+            try { catalog = await catalogService.GetCatalog(); }
+            catch (Exception ex) when (allowHistoricalFallback && SquareHistoricalSalesCatalog.Transient(ex))
+            {
+                // Discard any partial list. Sales and refunds will have to prove each
+                // product from the sold version; no version means no classification.
+                catalog = [];
+                dataSet.HistoricalLookupOnly = true;
+            }
             dataSet.entireCatalog = catalog;
 
             var allItems = catalog.Where(x => x.IsItem).Select(x => x.AsItem()).ToList();
             dataSet.allItems = allItems;
-            var allItemData = allItems.Select(x => x.ItemData).ToList();
-            dataSet.allProductVariations = allItemData.SelectMany(x => x.Variations).Select(x => x.AsItemVariation()).ToList();
+            dataSet.allProductVariations = allItems.SelectMany(x => x.ItemData?.Variations ?? [])
+                .Where(x => x.IsItemVariation).Select(x => x.AsItemVariation()).ToList();
             dataSet.allCategories = catalog.Where(x => x.IsCategory).Select(x => x.AsCategory()).ToList();
             dataSet.allModifiers = catalog.Where(x => x.IsModifierList).Select(x => x.AsModifierList().ModifierListData).ToList();
 
@@ -89,8 +103,12 @@ namespace domain.pipeline.fourth.com.Services.Square
         /// </summary>
         /// <param name="startUTC"></param>
         /// <param name="endUTC"></param>
+        public Task<DataGatherResultAndException> GatherDataForLocation(DateTime startUTC, DateTime endUTC, Location location,
+            SquareSalesTradingClock tradingClock = null, bool keepEmptyForAudit = false) =>
+            GatherDataForLocation(startUTC, endUTC, location, tradingClock, keepEmptyForAudit, CancellationToken.None);
+
         public async Task<DataGatherResultAndException> GatherDataForLocation(DateTime startUTC, DateTime endUTC, Location location,
-            SquareSalesTradingClock tradingClock = null, bool keepEmptyForAudit = false)
+            SquareSalesTradingClock tradingClock, bool keepEmptyForAudit, CancellationToken cancellationToken)
         {
 
             //Now create dataset from Square
@@ -131,13 +149,16 @@ namespace domain.pipeline.fourth.com.Services.Square
                 dataSet.orders = dataSet.orders.Where(order =>
                 {
                     if (!SquareRefundOrderSelection.IsSeparateAmountRefund(order, refundsByOrder, paymentsById)) return true;
+                    dataSet.AmountRefundOrderIds.Add(order.Id);
                     dataSet.SeparateAmountRefundOrders++;
                     return false;
                 }).ToList();
                 dataSet.paymentsForOrders = payments;
                 dataSet.refundsForOrders = refundsResults;
+                await _historicalCatalog.PrepareAsync(dataSet, _squareBrandSalesDataset, cancellationToken);
 
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 //LOG
@@ -240,10 +261,9 @@ namespace domain.pipeline.fourth.com.Services.Square
                             {
                                 recordActivityCodeService.Increment(); //for open row
 
-                                var prodVariationForItem = _squareBrandSalesDataset.allProductVariations.FirstOrDefault(x => x.Id == item.CatalogObjectId);
-                                var productInCatalog = _squareBrandSalesDataset.allItems.FirstOrDefault(x => x.Id == prodVariationForItem?.ItemVariationData?.ItemId);
-                                var itemCateogoryName = SquareSalesCategory.Resolve(productInCatalog?.ItemData,
-                                    _squareBrandSalesDataset.allCategories);
+                                var saleProduct = SquareHistoricalSalesCatalog.FromPrepared(item, locationDataset, _squareBrandSalesDataset);
+                                var prodVariationForItem = saleProduct.Variation;
+                                var itemCateogoryName = saleProduct.Group;
 
                                 var lineItemRow = SalesItemFactory.Create(employee, order, item, prodVariationForItem, unitId, locationDataset.Location.Id, recordActivityCodeService.GetCurrentActivityCode().ToString(), receiptCode, checkCode, deviceId, deviceName, itemCateogoryName);
                                 var modifierAmounts = SquareSalesModifierAmounts.Project(item, order.Taxes);

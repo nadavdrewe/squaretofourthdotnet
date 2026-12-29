@@ -1,0 +1,98 @@
+.sf-console {
+    --sf-paper:#f5f7fa; --sf-ink:#151922; --sf-muted:#536174; --sf-line:#dce2eb;
+    --rail:252px; --bar:64px; --blue:#174fc1;
+    font: 15px/1.5 "DM Sans", system-ui, sans-serif;
+}
+.sf-console [hidden] {display:none!important}
+.sf-console .container-scroller {overflow:visible}
+.sf-console .page-body-wrapper {padding-top:var(--bar); align-items:flex-start}
+.sf-console .main-panel {width:auto; flex:1; min-width:0}
+.sf-console .content-wrapper {width:100%; min-width:0; padding:clamp(18px,2.5vw,40px)!important}
+.sf-console .navbar .navbar-brand-wrapper {width:var(--rail); padding:0 14px}
+.sf-console .navbar .navbar-brand-wrapper .sf-square-badge {width:96px;height:auto;margin:0}
+.sf-console .navbar .navbar-menu-wrapper {padding:0 18px;gap:12px;justify-content:flex-start!important}
+.sf-console .navbar-context {margin:0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sf-console .square-fourth-access {margin-left:auto;min-width:0}
+.square-fourth-access .square-fourth-user {max-width:28vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sf-console .navbar .navbar-menu-wrapper button[data-nav-toggle] {display:grid!important;place-items:center;padding:0;width:42px;height:42px;border-radius:10px;flex-shrink:0;background:#f1f4f8}
+.sf-console #sidebar {
+    position:sticky;top:var(--bar);height:calc(100dvh - var(--bar));min-height:0;
+    width:var(--rail);flex:0 0 var(--rail);overflow:auto;padding:10px 0 24px;
+}
+.sf-console #sidebar .nav {margin:0; padding:0 8px}
+.sf-console #sidebar .nav-item {padding:0;border:none}
+.sf-console #sidebar .nav-item:before,.sf-console #sidebar .nav-link:before {display:none}
+.sf-console #sidebar .nav-link {padding:10px 12px;height:auto;white-space:normal;border:none;border-radius:8px}
+.sf-console #sidebar .nav-link .menu-title {font-weight:550;line-height:1.4}
+.sf-console #sidebar .nav-link .menu-icon {margin-right:12px;font-size:19px}
+.sf-console #sidebar .sub-menu {background:white;padding:4px 0 4px 21px}
+.sf-console #sidebar .nav-link[aria-current] {color:#143d96!important;background:#eaf1ff;font-weight:700}
+.sf-console #sidebar .sf-nav-label {color:var(--sf-muted)!important;padding:0 12px}
+.sf-console .page-header,.sf-clients .card-body>.d-flex {flex-wrap:wrap;gap:12px}
+.sf-console .sf-actions .btn {font-size:13px;padding:10px 14px}
+.sf-console .card {box-shadow:0 2px 5px #192d4a06!important;min-width:0}
+.sf-console .card-body,.sf-console .page-header,.sf-console .alert {overflow-wrap:anywhere}
+.sf-console .card .card-body :is(h2,h3,h4,h5,h6,.card-title) {color:var(--sf-ink);text-transform:none}
+.sf-console .card-body p,.sf-console .content-wrapper p {line-height:1.55}
+.sf-console .btn {line-height:1.35;white-space:normal;max-width:100%}
+.sf-console .btn-outline-secondary {color:#354358;border-color:#aab6c6}
+.sf-console .btn-outline-secondary:hover {background:#edf2fa}
+.sf-console .btn-danger {background:#af2433!important;border-color:#af2433!important;color:white!important}
+.sf-console .badge {font:600 12px/1.4 "DM Sans",system-ui,sans-serif;padding:4px 9px;border-radius:9px;white-space:normal;text-align:left}
+.sf-console .badge-success {background:#def6eb!important;color:#105c40!important}
+.sf-console .badge-secondary,.sf-console .alert-secondary {background:#edf0f5;color:#414a5c}
+.sf-console .badge-warning {background:#fff0ce;color:#794400}
+.sf-console .badge-danger {color:#981831;background:#ffe6eb}
+.sf-console .badge-info,.sf-console .alert-info {background:#e8f2ff;color:#164083}
+.sf-console .table-responsive,.sf-console .sf-table-wrap {background:white;border-radius:10px;max-width:100%}
+.sf-console .table {margin-bottom:0;font-variant-numeric:tabular-nums}
+.sf-console .table :is(td,th) {line-height:1.5;vertical-align:top;padding:13px 15px;border-color:#e6ebf2}
+.sf-console .table thead th {background:#f0f3f8;color:#465269;font:650 12px/1.4 system-ui;letter-spacing:0;text-transform:none}
+.sf-console .table tbody th {color:var(--sf-ink);font:600 14px/1.5 system-ui;text-transform:none;letter-spacing:0}
+.sf-console table.merchant-status {min-width:885px;table-layout:fixed}
+.sf-console table.merchant-status :is(td,th) {padding:14px 10px}
+.sf-clients .card-body {container-type:inline-size}
+.sf-clients .card-body>.d-flex:first-child {margin-bottom:18px}
+.sf-clients .sf-connections :is(td,th) {padding:9px 6px;white-space:normal;overflow-wrap:normal}
+.sf-clients .sf-connections :is(.btn,.badge) {white-space:nowrap}
+@container (max-width:530px) {
+    .sf-clients .sf-connections,.sf-clients .sf-connections tbody {display:block}
+    .sf-clients .sf-connections thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .sf-clients .sf-connections tbody tr {display:flex;align-items:center;flex-wrap:wrap;border-top:1px solid var(--sf-line);padding:8px 0}
+    .sf-clients .sf-connections tbody td {border:0;padding:5px;overflow-wrap:anywhere}
+    .sf-clients .sf-connections tbody td:nth-child(3) {flex-basis:100%}
+}
+.sf-console .form-row>.form-group.col {flex:1 1 175px}
+.sf-console table.merchant-status :is(th,td) {overflow-wrap:anywhere}
+.sf-console .merchant-status th:first-child {width:23%}
+.sf-console .merchant-status th:nth-child(3) {width:21%}
+.sf-console .merchant-status details {min-width:0}
+.sf-console .merchant-status tbody th>span,.sf-clients h4 {font-size:1.14rem;font-weight:700}
+.sf-console .merchant-status .status-notes {font-weight:400;line-height:1.6}
+.sf-console .form-check input.form-check-input {opacity:1;position:static;margin:0 6px 0 0;vertical-align:middle;width:17px;height:17px}
+.sf-console .form-check label {margin:0}
+.sf-console .form-check {padding:12px;background:white}
+.sf-console .form-control {font-size:14px}
+.sf-console summary {cursor:pointer;color:var(--blue);font-weight:600}
+.sf-console :focus-visible {outline:3px solid #2870f0!important;outline-offset:2px}
+.sf-console :focus {scroll-margin-top:80px}
+.sf-console .content-wrapper a:not(.btn):hover {color:var(--blue)}
+.sf-search,.sf-summary {display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:20px}
+.sf-search label {margin:0;font-size:14px}
+.sf-search .form-control {flex:1 1 185px;min-width:0;max-width:450px}
+.sf-search span {font-size:13px;color:var(--sf-muted)}
+.sf-summary>div {flex:1 1 180px;background:white;padding:16px 20px;border:1px solid var(--sf-line);border-radius:12px;color:var(--sf-muted);font-size:14px}
+.sf-summary strong {display:block;font-size:26px;color:var(--sf-ink)}
+@media(max-width:991px){
+    .sf-console #sidebar {position:fixed;inset:var(--bar) auto auto 0;z-index:1020;max-width:90vw;box-shadow:12px 12px 32px #15234421;transform:none;visibility:visible}
+    .sf-console .navbar .navbar-brand-wrapper {width:58px}
+    .sf-console .navbar .navbar-menu-wrapper {padding:0 8px;gap:4px}
+    .sf-console .square-fourth-access .nav-link {padding:8px}
+}
+@media(max-width:600px){
+    .sf-search label {width:100%}
+    .sf-console .card .card-body {padding:16px}
+    .sf-console .sf-panel>.card-body {padding:0}
+    .sf-console .sf-actions .btn {flex:1 1 140px}
+    .sf-console .square-fourth-user {display:none}
+}

@@ -38,10 +38,11 @@
         .meta a { color: #000; text-decoration: underline; font-weight: 700; }
         @@media (max-width: 540px) { body { padding: 14px; } .card { padding: 25px 21px; } .meta { flex-direction: column; } }
     </style>
+<link rel="stylesheet" href="~/css/portal-contact.css" asp-append-version="true" />
 </head>
 <body>
     <main class="shell">
-        <div class="identity"><img src="https://images.ctfassets.net/1nw4q0oohfju/7ntgEwkWoRRGdTu91jr9yd/62d9d5b8a06107447c15cbbfffd2abb7/brand_black-f67a0600187e707deb22521e86452dd6746851870f815e9e454423b9e5b8a6d3.png" alt="Built with Square" /></div>
+        <div class="identity"><img src="~/images/brand/square-official.png" asp-append-version="true" alt="Built with Square" /></div>
         <section class="card">
             <p class="eyebrow">Protected connection setup</p>
             <h1>Connect a Square account</h1>
@@ -98,5 +99,6 @@
             </div>
         </section>
     </main>
+<partial name="_WhatsApp" model='@("floating")' />
 </body>
 </html>

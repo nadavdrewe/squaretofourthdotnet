@@ -80,10 +80,12 @@ namespace web.pipeline.fourth.com.Controllers
                 application.Environment != environment || settings.ClientId != credential.ClientId)
                 return BadRequest("The selected Square OAuth application changed or is no longer available. Start authorization again.");
             var inventory = SquareOAuthReadScopes.HasInventory(pendingAuthorization.Scopes);
-            if (inventory)
+            if (inventory && environment != SquareOAuthEnvironment.Production)
+                return BadRequest("Square inventory authorization requires a Production connection.");
+            if (inventory && !pendingAuthorization.InviteId.HasValue)
             {
                 var pilot = _squareOAuthConfigurationService.GetInventoryReadPilot(credential.BrandId.Value);
-                if (pendingAuthorization.InviteId.HasValue || environment != SquareOAuthEnvironment.Production || pilot == null ||
+                if (environment != SquareOAuthEnvironment.Production || pilot == null ||
                     pilot.MerchantId != pendingAuthorization.ExpectedMerchantId || pilot.LocationId != pendingAuthorization.InventoryLocationId)
                     return BadRequest("This Square inventory authorization is no longer available. The existing connection was not changed.");
             }
@@ -116,10 +118,13 @@ namespace web.pipeline.fourth.com.Controllers
                 if (pendingAuthorization.ExpectedMerchantId is string expected &&
                     !string.Equals(expected, result?.MerchantId, StringComparison.Ordinal))
                     return Conflict("The selected Square merchant does not match this authorization. The existing connection was not changed.");
+                var inventoryLocation = pendingAuthorization.InventoryLocationId;
+                if (inventory && pendingAuthorization.InviteId.HasValue)
+                    inventoryLocation = await _grantValidator.ResolveInventoryLocationAsync(result, HttpContext.RequestAborted);
                 verifiedScopes = await _grantValidator.CheckAsync(environment, settings.ClientId, result,
-                    pendingAuthorization.Scopes, HttpContext.RequestAborted, inventory ? pendingAuthorization.InventoryLocationId : null);
+                    pendingAuthorization.Scopes, HttpContext.RequestAborted, inventory ? inventoryLocation : null);
                 if (inventory)
-                    await _grantValidator.RequireInventoryReadAsync(result.AccessToken, pendingAuthorization.InventoryLocationId, HttpContext.RequestAborted);
+                    await _grantValidator.RequireInventoryReadAsync(result.AccessToken, inventoryLocation, HttpContext.RequestAborted);
             }
             catch (SquareWorkerProbeRejectedException ex)
             {

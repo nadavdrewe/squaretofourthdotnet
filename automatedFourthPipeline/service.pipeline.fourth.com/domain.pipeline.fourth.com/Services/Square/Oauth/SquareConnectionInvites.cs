@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -42,34 +43,54 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
         internal static Task<bool> AlreadyBoundAsync(FourthPipelineContext db, int brandId, CancellationToken ct) =>
             BrandSquareCredentials(db, brandId).AnyAsync(x => x.Active || x.SupplimentalData2 != null, ct);
 
-        internal static Task<bool> CanCompleteAsync(FourthPipelineContext db, int inviteId, int brandId, int applicationId,
+        internal static Task<SquareConnectionInvite> FindCompletableAsync(FourthPipelineContext db, int inviteId, int brandId, int applicationId,
             DateTime attemptStartedAtUtc, CancellationToken ct) =>
-            db.SquareConnectionInvites.AnyAsync(x => x.Id == inviteId && x.BrandId == brandId &&
-                x.ApplicationId == applicationId && x.RedeemedAtUtc == attemptStartedAtUtc && x.RevokedAtUtc == null &&
+            db.SquareConnectionInvites.AsNoTracking().SingleOrDefaultAsync(x => x.Id == inviteId && x.BrandId == brandId &&
+                x.ApplicationId == applicationId && x.RedeemedAtUtc == attemptStartedAtUtc && x.RevokedAtUtc == null && x.CompletedAtUtc == null &&
                 db.SquareOAuthApplications.Any(a => a.Id == applicationId && a.Active &&
                     a.ApplicationId == x.ApplicationClientId && a.Environment == x.Environment && a.RedirectUri == x.RedirectUri), ct);
 
+        internal static async Task<bool> HasCurrentTargetAsync(FourthPipelineContext db, SquareConnectionInvite invite, CancellationToken ct)
+        {
+            if (invite.ReplacesCredentialId is not int id)
+                return !await AlreadyBoundAsync(db, invite.BrandId, ct);
+            var active = await BrandSquareCredentials(db, invite.BrandId).AsNoTracking().Where(x => x.Active).Take(2).ToListAsync(ct);
+            var current = active.Count == 1 ? active[0] : null;
+            var binding = SquareOAuthTokenMetadata.FromStoredValue(current?.SupplimentalData2);
+            return invite.IncludeInventory && current?.Id == id && current.ClientId == invite.ApplicationClientId &&
+                current.BaseEndpoint == SquareOAuthEnvironment.ProductionBaseUrl && invite.Environment == SquareOAuthEnvironment.Production &&
+                binding?.SquareOAuthApplicationId == invite.ApplicationId && binding.SquareEnvironment == invite.Environment &&
+                !string.IsNullOrWhiteSpace(invite.ExpectedMerchantId) && binding.SquareMerchantId == invite.ExpectedMerchantId &&
+                binding.SquareScopes != null && new HashSet<string>(binding.SquareScopes, StringComparer.Ordinal)
+                    .SetEquals(SquareOAuthReadScopes.ForConsent(invite.IncludeAttendance));
+        }
+
         public static async Task<string> IssueAsync(FourthPipelineContext db, int brandId, SquareOAuthApplication application,
-            bool includeAttendance, string expectedMerchantId, DateTime now, CancellationToken ct = default)
+            bool includeAttendance, string expectedMerchantId, DateTime now, CancellationToken ct = default,
+            bool includeInventory = false, int? replacesCredentialId = null)
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await SquareOAuthAuthorizationPersistence.LockBrandAsync(db, tx, brandId, ct);
+            var invite = new SquareConnectionInvite
+            {
+                BrandId = brandId, ApplicationId = application.Id,
+                ApplicationClientId = application.ApplicationId, Environment = application.Environment, RedirectUri = application.RedirectUri,
+                IncludeAttendance = includeAttendance, ExpectedMerchantId = expectedMerchantId,
+                IncludeInventory = includeInventory, ReplacesCredentialId = replacesCredentialId,
+                CreatedAtUtc = now, ExpiresAtUtc = CustomerInvitationLifetime.EarliestExpiry(now)
+            };
             if (!await db.Brands.AnyAsync(x => x.Id == brandId && x.Active, ct) ||
                 !await db.SquareOAuthApplications.AnyAsync(x => x.Id == application.Id && x.Active &&
                     x.ApplicationId == application.ApplicationId && x.Environment == application.Environment &&
                     x.RedirectUri == application.RedirectUri, ct) ||
-                await AlreadyBoundAsync(db, brandId, ct)) return null;
+                (includeInventory && application.Environment != SquareOAuthEnvironment.Production) ||
+                !await HasCurrentTargetAsync(db, invite, ct)) return null;
 
-            await db.SquareConnectionInvites.Where(x => x.BrandId == brandId && x.RevokedAtUtc == null)
+            await db.SquareConnectionInvites.Where(x => x.BrandId == brandId && x.RevokedAtUtc == null && x.CompletedAtUtc == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAtUtc, now), ct);
             var code = NewCode();
-            db.SquareConnectionInvites.Add(new SquareConnectionInvite
-            {
-                BrandId = brandId, ApplicationId = application.Id, CodeHash = CodeHash(code),
-                ApplicationClientId = application.ApplicationId, Environment = application.Environment, RedirectUri = application.RedirectUri,
-                IncludeAttendance = includeAttendance, ExpectedMerchantId = expectedMerchantId,
-                CreatedAtUtc = now, ExpiresAtUtc = CustomerInvitationLifetime.EarliestExpiry(now)
-            });
+            invite.CodeHash = CodeHash(code);
+            db.SquareConnectionInvites.Add(invite);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return code;
@@ -83,25 +104,25 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
                 x.Id == inviteId && x.CodeHash == hash && x.ApplicationId == application.Id &&
                 x.ApplicationClientId == application.ApplicationId && x.Environment == application.Environment &&
                 x.RedirectUri == application.RedirectUri &&
-                x.ExpiresAtUtc > now && x.RevokedAtUtc == null, ct);
+                x.ExpiresAtUtc > now && x.RevokedAtUtc == null && x.CompletedAtUtc == null, ct);
             if (invite == null) return default;
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await SquareOAuthAuthorizationPersistence.LockBrandAsync(db, tx, invite.BrandId, ct);
             if (!await db.Brands.AnyAsync(x => x.Id == invite.BrandId && x.Active, ct) ||
-                await AlreadyBoundAsync(db, invite.BrandId, ct) ||
+                !await HasCurrentTargetAsync(db, invite, ct) ||
                 !await db.SquareOAuthApplications.AnyAsync(x => x.Id == application.Id && x.Active &&
                     x.ApplicationId == application.ApplicationId && x.Environment == application.Environment &&
                     x.RedirectUri == application.RedirectUri, ct)) return default;
             var retryCutoff = now.Subtract(AttemptLifetime);
             var claimed = await db.SquareConnectionInvites.Where(x => x.Id == invite.Id &&
                 (x.RedeemedAtUtc == null || x.RedeemedAtUtc <= retryCutoff) &&
-                x.RevokedAtUtc == null && x.ExpiresAtUtc > now).ExecuteUpdateAsync(s => s.SetProperty(x => x.RedeemedAtUtc, now), ct);
+                x.RevokedAtUtc == null && x.CompletedAtUtc == null && x.ExpiresAtUtc > now).ExecuteUpdateAsync(s => s.SetProperty(x => x.RedeemedAtUtc, now), ct);
             if (claimed != 1) return default;
 
             var pending = new SquareOAuthPendingAuthorization
             {
                 Nonce = Guid.NewGuid().ToString("N"), Environment = application.Environment, SquareOAuthApplicationId = application.Id,
-                Scopes = SquareOAuthReadScopes.ForConsent(invite.IncludeAttendance), CreatedAtUtc = now,
+                Scopes = SquareOAuthReadScopes.ForConsent(invite.IncludeAttendance, invite.IncludeInventory), CreatedAtUtc = now,
                 InviteId = invite.Id, ExpectedMerchantId = invite.ExpectedMerchantId, BrowserBindingHash = BrowserHash(browserBinding)
             };
             var credential = new BaseCredential
@@ -120,7 +141,7 @@ namespace domain.pipeline.fourth.com.Services.Square.Oauth
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await SquareOAuthAuthorizationPersistence.LockBrandAsync(db, tx, brandId, ct);
-            await db.SquareConnectionInvites.Where(x => x.BrandId == brandId && x.Id == inviteId && x.RevokedAtUtc == null)
+            await db.SquareConnectionInvites.Where(x => x.BrandId == brandId && x.Id == inviteId && x.RevokedAtUtc == null && x.CompletedAtUtc == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAtUtc, now), ct);
             await tx.CommitAsync(ct);
         }

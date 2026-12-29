@@ -45,7 +45,8 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
         {
             var plan = Build(501, [Amount(501)], [], []);
             plan.Lines.Select(x => x.PaidPence).ShouldBe(new long[] { -206, -105, -190 });
-            plan.Lines.ShouldAllBe(x => x.Quantity == 0 && x.TransactionTypeCode == "VOID_ERROR" && x.TaxPence == null);
+            plan.Lines.ShouldAllBe(x => x.Quantity == 0 && x.TransactionTypeCode == "VOID_ERROR" && x.TaxPence.HasValue);
+            plan.Lines.Select(x => x.TaxPence).ShouldBe(new long?[] { -34, -18, 0 });
             var reversed = Build(501, [Amount(501)], [], [], sale: Check.Reverse().ToArray());
             reversed.Lines.OrderBy(x => x.OriginalLineUid).ShouldBe(plan.Lines);
             Should.Throw<InvalidOperationException>(() => Build(1, [Amount(1)], [], []));

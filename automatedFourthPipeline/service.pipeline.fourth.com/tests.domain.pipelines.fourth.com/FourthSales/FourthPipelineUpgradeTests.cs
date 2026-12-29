@@ -47,6 +47,15 @@ public sealed class FourthPipelineUpgradeTests
                 VALUES ({old.CredentialId}, {old.BrandId}, {old.SquareOAuthApplicationId}, {old.SquareClientId}, {old.IncludesAttendance},
                     {old.Environment}, {old.MerchantId}, {old.EncryptedAccessToken}, {old.EncryptedRefreshToken}, {old.ConsentStartedAtUtc}, {old.BackedUpAtUtc})
                 """);
+            var now = DateTime.UtcNow;
+            var expiry = now.AddHours(48);
+            var hash = SquareConnectionInvites.CodeHash(SquareConnectionInvites.NewCode());
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO SquareConnectionInvites (BrandId, ApplicationId, ApplicationClientId, Environment, RedirectUri,
+                    CodeHash, IncludeAttendance, CreatedAtUtc, ExpiresAtUtc)
+                VALUES ({brand.Id}, {app.Id}, {app.ApplicationId}, {app.Environment}, {app.RedirectUri},
+                    {hash}, {false}, {now}, {expiry})
+                """);
             await db.Database.MigrateAsync();
             await db.Database.MigrateAsync();
             (await db.Database.GetPendingMigrationsAsync()).ShouldBeEmpty();
@@ -55,6 +64,12 @@ public sealed class FourthPipelineUpgradeTests
             backup.EncryptedAccessToken.ShouldBe(old.EncryptedAccessToken);
             backup.EncryptedRefreshToken.ShouldBe(old.EncryptedRefreshToken);
             storage.ReadBackupRefreshToken(backup).ShouldBe("fixture-refresh");
+            var invite = await db.SquareConnectionInvites.AsNoTracking().SingleAsync();
+            invite.CodeHash.ShouldBe(hash);
+            invite.ExpiresAtUtc.ShouldBe(expiry);
+            invite.IncludeInventory.ShouldBeFalse();
+            invite.ReplacesCredentialId.ShouldBeNull();
+            invite.CompletedAtUtc.ShouldBeNull();
 
             string AsPreviouslyWritten(string value, string field)
             {

@@ -77,6 +77,22 @@ namespace web.pipeline.fourth.com
                     options.ExpireTimeSpan = TimeSpan.FromHours(8);
                     options.SlidingExpiration = true;
                 });
+            services.AddAuthentication()
+                .AddPolicyScheme(DashboardSquareAccess.PolicyScheme, null, o => o.ForwardDefaultSelector = ctx =>
+                    !ctx.Request.Cookies.ContainsKey(DashboardSquareAccess.CookieName) && ctx.User.IsInRole("Administrator")
+                        ? CookieAuthenticationDefaults.AuthenticationScheme : DashboardSquareAccess.Scheme)
+                .AddCookie(DashboardSquareAccess.Scheme, o =>
+                {
+                    o.Cookie.Name = DashboardSquareAccess.CookieName;
+                    o.Cookie.Path = "/";
+                    o.Cookie.HttpOnly = true;
+                    o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                    o.Cookie.SameSite = SameSiteMode.Lax;
+                    o.LoginPath = "/dashboard-access";
+                    o.AccessDeniedPath = "/dashboard-access";
+                    o.SlidingExpiration = false;
+                    o.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+                });
             services.AddAuthorization(options =>
             {
                 options.FallbackPolicy = new AuthorizationPolicyBuilder(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -175,6 +191,9 @@ namespace web.pipeline.fourth.com
             services.AddScoped<SquareCredentialService>();
             services.AddScoped<SquareOAuthConfigurationService>();
             services.AddScoped<ClientAccessService>();
+            services.AddSingleton<DashboardLoginStates>();
+            services.AddScoped<DashboardSquareAccess>();
+            services.AddScoped<Controllers.IDashboardSquareLogin, Controllers.DashboardSquareLogin>();
             services.AddScoped<OnboardingEmailSender>();
             services.AddScoped<SapDiscoveryStore>();
             services.AddHttpClient<SapAssistantService>(client =>
@@ -228,7 +247,7 @@ namespace web.pipeline.fourth.com
                     path.StartsWithSegments("/oauthredirect/accept") ||
                     path.StartsWithSegments("/Onboarding") ||
                     path.StartsWithSegments("/health");
-                if (!isPublicEndpoint && context.User.Identity?.IsAuthenticated != true)
+                if (!isPublicEndpoint && !IsDashboard(context) && context.User.Identity?.IsAuthenticated != true)
                 {
                     await context.ChallengeAsync(CookieAuthenticationDefaults.AuthenticationScheme);
                     return;
@@ -252,7 +271,8 @@ namespace web.pipeline.fourth.com
                         path.StartsWithSegments("/Access") ||
                         path.StartsWithSegments("/HowTo") ||
                         path.StartsWithSegments("/health");
-                    if (!isClientEndpoint)
+                    if (!isClientEndpoint && !IsDashboard(context) &&
+                        context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ControllerTypeInfo.AsType() != typeof(Controllers.DashboardAccessController))
                     {
                         context.Response.StatusCode = StatusCodes.Status403Forbidden;
                         await context.Response.WriteAsync("This account does not have platform administration access.");
@@ -271,5 +291,8 @@ namespace web.pipeline.fourth.com
                 endpoints.MapRazorPages();
             });
         }
+
+        private static bool IsDashboard(HttpContext context) =>
+            context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.ControllerTypeInfo.AsType() == typeof(Controllers.NightlySalesController);
     }
 }

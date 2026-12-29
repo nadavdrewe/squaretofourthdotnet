@@ -1,0 +1,23 @@
+@model NightlyOverview
+@{
+    var picks = Model.Highlights().ToArray();
+}
+@if (picks.Length > 0 && Model.Nights.Length > 1) {
+    <section class="highlights" aria-label="Store night highlights">
+        <div class="report-title"><h2>Nightly highlights</h2><span>Verified store nights only · open a card for details</span></div>
+        <div class="highlight-grid">
+        @foreach (var pick in picks) {
+            var night = pick.Night;
+            var routes = new SalesHistoryFilter {
+                From = Model.Start, Until = Model.End, AllStores = Model.StoreId == null,
+                StorePage = Model.StorePages > 1 ? Array.FindIndex(Model.Stores, s => s.Id == night.Store.Id) / 10 + 1 : 1
+            }.Routes;
+            <a asp-action="Night" asp-all-route-data="@routes" asp-route-storeId="@night.Store.Id" asp-route-day="@night.Day.ToString("yyyy-MM-dd")">
+                <span>@pick.Label</span>
+                <strong>@pick.Value</strong>
+                <small>@night.Day.ToString("ddd d MMM") · @night.Store.Name</small>
+            </a>
+        }
+        </div>
+    </section>
+}

@@ -89,6 +89,89 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
         private sealed class FixtureTokenService(HttpClient http) : SquareOAuthTokenService(http);
         private sealed class FixtureGrantValidator(HttpClient http) : SquareOAuthGrantValidator(http);
 
+        [TestCase(false, null)]
+        [TestCase(true, null)]
+        [TestCase(true, "inventory-denied")]
+        [TestCase(true, "missing-inventory")]
+        [TestCase(true, "wrong-seller")]
+        public async Task InventoryInvitationAddsOnlyReadScopeAndReplacesThePinnedGrantOnlyAfterVerification(bool upgrade, string fault)
+        {
+            await using var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+            await using var db = new FourthPipelineContext(new DbContextOptionsBuilder<FourthPipelineContext>().UseSqlite(connection).Options);
+            await db.Database.EnsureCreatedAsync();
+            var app = Application(1, "Production");
+            var now = DateTime.UtcNow;
+            var storage = FixtureStorage();
+            db.Brands.Add(new Brand { Id = 1, Name = "Fixture", Active = true });
+            db.SquareOAuthApplications.Add(app);
+            if (upgrade)
+            {
+                var old = Pending(1, now.AddDays(-1));
+                old.Active = true;
+                old.SupplimentalData1 = null;
+                SquareOAuthTokenService.ApplyTokenResponse(old, Token("seller"), true, "Production",
+                    scopes: SquareOAuthReadScopes.ForConsent(true), squareOAuthApplicationId: 1);
+                storage.ProtectTokens(old);
+                db.CredentialsPool.Add(old);
+            }
+            await db.SaveChangesAsync();
+            if (upgrade)
+                (await SquareConnectionInvites.IssueAsync(db, 1, app, false, "seller", now,
+                    includeInventory: true, replacesCredentialId: 1)).ShouldBeNull();
+            var code = await SquareConnectionInvites.IssueAsync(db, 1, app, upgrade, upgrade ? "seller" : null, now,
+                includeInventory: true, replacesCredentialId: upgrade ? 1 : null);
+            code.ShouldNotBeNull();
+            var config = new SquareOAuthConfigurationService(Options.Create(new SquareOAuthOptions()), db);
+            var entry = new SquareConnectController(db, config, storage)
+            { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+            var start = (await entry.Index(code)).ShouldBeOfType<RedirectResult>();
+            var query = QueryHelpers.ParseQuery(new Uri(start.Url).Query);
+            var expectedScopes = SquareOAuthReadScopes.ForConsent(upgrade, true);
+            query["scope"].ToString().Split(' ').ShouldBe(expectedScopes);
+            expectedScopes.Any(x => x.EndsWith("_WRITE", StringComparison.Ordinal)).ShouldBeFalse();
+            (await db.CredentialsPool.CountAsync(x => x.Active)).ShouldBe(upgrade ? 1 : 0);
+            using var vendor = new SuccessfulOAuthEndpoint(expectedScopes, fault);
+            using var http = new HttpClient(vendor);
+            var callback = new OauthRedirectController(db, new FixtureTokenService(http), config, storage, new FixtureGrantValidator(http))
+            { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+            callback.Request.Headers.Cookie = entry.Response.Headers.SetCookie.Single().Split(';')[0];
+            db.ChangeTracker.Clear();
+            var result = await callback.Accept("test-code", null, query["state"], null);
+            var current = await db.CredentialsPool.AsNoTracking().SingleAsync(x => x.Active);
+            var invite = await db.SquareConnectionInvites.AsNoTracking().SingleAsync();
+            if (fault != null)
+            {
+                result.ShouldBeAssignableTo<ObjectResult>().StatusCode.ShouldBe(fault == "wrong-seller" ? 409 : 502);
+                current.Id.ShouldBe(1);
+                (await db.BackupCredentials.CountAsync()).ShouldBe(0);
+                invite.CompletedAtUtc.ShouldBeNull();
+                return;
+            }
+            result.ShouldBeOfType<RedirectToActionResult>();
+            vendor.InventoryReads.ShouldBe(1);
+            invite.CompletedAtUtc.ShouldNotBeNull();
+            (await db.BackupCredentials.AsNoTracking().SingleAsync()).IncludesInventory.ShouldBeTrue();
+            if (upgrade) current.Id.ShouldNotBe(1);
+            (await entry.Index(code)).ShouldBeOfType<ViewResult>();
+            entry.ModelState[string.Empty].Errors.Last().ErrorMessage.ShouldContain("already used");
+        }
+
+        [Test]
+        public async Task InventoryInvitationCannotBeIssuedForSandbox()
+        {
+            await using var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+            await using var db = new FourthPipelineContext(new DbContextOptionsBuilder<FourthPipelineContext>().UseSqlite(connection).Options);
+            await db.Database.EnsureCreatedAsync();
+            var app = Application(1, "Sandbox");
+            db.Brands.Add(new Brand { Id = 1, Name = "Fixture", Active = true });
+            db.SquareOAuthApplications.Add(app);
+            await db.SaveChangesAsync();
+            (await SquareConnectionInvites.IssueAsync(db, 1, app, false, null, DateTime.UtcNow, includeInventory: true)).ShouldBeNull();
+            (await db.SquareConnectionInvites.CountAsync()).ShouldBe(0);
+        }
+
         [TestCase(false, "seller", true)]
         [TestCase(true, "seller", true)]
         [TestCase(true, "different-seller", false)]
@@ -417,7 +500,7 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                             json.RootElement.GetProperty(field).GetString().ShouldBe(TokenPosts == 1 ? "test-code" : "fixture-refresh");
                         }
                         body = new { access_token = TokenPosts == 1 ? "fixture-access" : "renewed-access",
-                            refresh_token = "fixture-refresh", merchant_id = "seller", token_type = "bearer",
+                            refresh_token = "fixture-refresh", merchant_id = fault == "wrong-seller" ? "other-seller" : "seller", token_type = "bearer",
                             expires_at = DateTimeOffset.UtcNow.AddDays(2).ToString("O") };
                         break;
                     case "/oauth2/token/status":

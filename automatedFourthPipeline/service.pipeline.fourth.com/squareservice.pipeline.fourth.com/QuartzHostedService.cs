@@ -70,7 +70,9 @@ namespace squareservice.pipeline.fourth.com
                 var job = CreateJob(jobSchedule);
                 var trigger = jobSchedule.CreateTrigger();
 
-                await Scheduler.ScheduleJob(job, trigger, stoppingToken);
+                var next = await Scheduler.ScheduleJob(job, trigger, stoppingToken);
+                Serilog.Log.Information("Scheduled {WorkerJob} in {WorkerZone}; next UTC {NextUtc}; immediate run {Startup}.",
+                    jobSchedule.JobType.Name, jobSchedule.TimeZone.Id, next.UtcDateTime.ToString("O"), jobSchedule.RunOnStartup);
             }
 
             await Scheduler.Start(stoppingToken);

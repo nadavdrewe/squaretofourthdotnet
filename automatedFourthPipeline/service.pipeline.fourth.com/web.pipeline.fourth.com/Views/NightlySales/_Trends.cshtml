@@ -1,0 +1,52 @@
+@model NightlyOverview
+@{
+    var stores = Model.ByStore;
+    var start = Model.Start.ToString("yyyy-MM-dd");
+    var end = Model.End.ToString("yyyy-MM-dd");
+    object Point(SalesPoint p, bool daily)
+    {
+        var day = p.Day.ToString("yyyy-MM-dd");
+        var url = daily && stores.Length == 1
+            ? Url.Action("Night",new { storeId=p.StoreId, day, from=start, until=end, storePage=Model.Page, allStores=Model.StoreId == null })
+            : Url.Action("Index",new { brandId=Model.Brand.Id, storeId=daily ? Model.StoreId : p.StoreId,
+                from=daily ? day : start, until=daily ? day : end });
+        var b = p.Values;
+        return new { label=p.Label, url, known=p.Known, nights=p.Nights, values=b == null ? null : new {
+            net=b.Net, orders=b.Orders, items=b.Items, paid=b.Collected, payments=b.Payments,
+            refunds=b.Returned, count=b.Refunds, discounts=b.Discounts, vat=b.ItemTax+b.VoidTax,
+            tips=b.Tips, charges=b.Charges, cash=b.Methods.GetValueOrDefault("CASH"),
+            card=b.Methods.GetValueOrDefault("CARD"), sales=b.ItemPaid,
+            external=b.Methods.GetValueOrDefault("EXTERNAL"),
+            basket=b.Orders == 0 ? (decimal?)null : decimal.Round(b.Items/b.Orders,2),
+            average=b.Orders == 0 ? (decimal?)null : decimal.Round(b.ItemPaid/b.Orders,2)
+        }};
+    }
+    var series = new { days=Model.ByDay.Select(p => Point(p,true)), stores=stores.Select(p => Point(p,false)) };
+}
+<section hidden class="trend chart-card" aria-label="Explore sales" data-series="@System.Text.Json.JsonSerializer.Serialize(series)">
+    <div class="plot-head">
+        <h2>Sales trends</h2>
+        <label>Measure<select id="measure">
+            <option value="net">Net collected</option><option value="orders">Orders</option>
+            <option value="sales">Items after discounts, inc VAT</option><option value="average">Average order · items only</option>
+            <option value="items">Items sold</option><option value="paid">Payments before refunds</option>
+            <option value="basket">Items per order</option><option value="external">External payments after refunds</option>
+            <option value="payments">Payment count</option><option value="cash">Cash after refunds</option>
+            <option value="card">Card after refunds</option><option value="refunds">Refund amount</option>
+            <option value="count">Refund count</option><option value="discounts">Discounts</option>
+            <option value="vat">Item VAT after voids</option><option value="tips">Tips</option>
+            <option value="charges">Service charges</option>
+        </select></label>
+        @if(stores.Length > 1){
+            <label>Group by<select id="group"><option value="days">Trading day</option><option value="stores">Store</option></select></label>
+        }
+        <label>View<select id="visual"><option value="bars">Chart</option><option value="list">Table</option></select></label>
+    </div>
+    <div class="plot-note" role="status"></div>
+    <div class="plot-body"></div>
+    <div class="inspect-day" hidden>
+        <label>Inspect date<select id="inspect"></select></label>
+        <a class="open-day">View history →</a>
+    </div>
+    <small class="chart-hint">Stripes indicate partial coverage. A dash means unavailable.</small>
+</section>

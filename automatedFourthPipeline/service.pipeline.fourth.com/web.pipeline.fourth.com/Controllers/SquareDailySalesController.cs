@@ -24,6 +24,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using shared.pipeline.fourth.com;
 using Square;
+using web.pipeline.fourth.com.Services;
 
 namespace web.pipeline.fourth.com.Controllers
 {
@@ -49,33 +50,48 @@ namespace web.pipeline.fourth.com.Controllers
             IFormFile transactions = null, bool confirmScope = false)
         {
             if (!ModelState.IsValid) return await IndexView(input, ct);
-            var store = await StoreChoices().FirstOrDefaultAsync(x => x.Id == input.StoreIntegrationId, ct);
+            var store = await StoreChoices(input.StoreIntegrationId).SingleOrDefaultAsync(ct);
             if (store == null)
             {
                 ModelState.AddModelError(string.Empty, "Choose an active sales store with Square and Fourth location mappings.");
                 return await IndexView(input, ct);
             }
             var now = DateTimeOffset.UtcNow;
+            var combined = false;
             try
             {
-                var cutover = SquareSalesTradingClock.ForSales("Europe/London",
-                    config[$"SquareToFourthSales:StoreTradingDayCutovers:{store.Id}"], config["SquareToFourthSales:TradingDayCutover"]).Cutover;
+                var clock = SquareSalesTradingClock.ForSales("Europe/London",
+                    config[$"SquareToFourthSales:StoreTradingDayCutovers:{store.Id}"], config["SquareToFourthSales:TradingDayCutover"]);
+                var day = input.TradingDay.Value;
+                combined = PortalSalesReconciliation.CombinedDay(config, store.BrandId, store.Id, store.LocationId,
+                    input.Environment, day, clock, now);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(60));
-                var result = await SquarePosSalesPreview.BuildAsync(db, store.BrandId, store.Id, input.Environment,
-                    input.TradingDay.Value, cutover, now, timeout.Token, allowOpenDay: true, captureDashboardBasis: true);
+                timeout.CancelAfter(TimeSpan.FromMinutes(combined ? 2 : 1));
+                Task<SquarePosSalesPreviewResult> Read(CancellationToken token) =>
+                    SquarePosSalesPreview.BuildAsync(db, store.BrandId, store.Id, input.Environment,
+                        day, clock.Cutover, now, token, allowOpenDay: true, captureDashboardBasis: true,
+                        includeDailyRefunds: combined);
+                var result = combined
+                    ? await PortalSalesReconciliation.ReadCombinedAsync(db, store.BrandId, store.Id, store.LocationId,
+                        day, clock, Read, timeout.Token)
+                    : await Read(timeout.Token);
                 if (result.Payload.Length >= MaxEvidenceBytes) throw new InvalidDataException("CSV exceeds the preview storage limit.");
                 var digest = Convert.ToHexString(SHA256.HashData(result.Payload));
-                var snapshot = new SquareDailySnapshot(input.Environment, result.TimeZone, cutover.ToString("HH:mm", CultureInfo.InvariantCulture),
-                    result.Provisional, digest, result.MappingSha256, result.Holds, result.Evidence, result.DashboardBasis);
+                var snapshot = new SquareDailySnapshot(input.Environment, result.TimeZone, clock.Cutover.ToString("HH:mm", CultureInfo.InvariantCulture),
+                    result.Provisional, digest, result.MappingSha256, result.Holds, result.Evidence, result.DashboardBasis,
+                    combined, result.InferredSkips);
                 var snapshotJson = JsonSerializer.Serialize(snapshot);
+                if (combined && result.Rows > 0 && result.Holds.Count == 0 &&
+                    !SquareDailySalesDispatchReview.IsMatchingApiSnapshot(snapshotJson, result.Rows, result.MappingSha256, digest))
+                    throw new SquareWorkerProbeRejectedException("HOLD: the preview did not pass all nightly reconciliation checks.");
                 if (Encoding.UTF8.GetByteCount(snapshotJson) > MaxEvidenceBytes)
                     throw new InvalidDataException("Reconciliation evidence exceeds the preview storage limit.");
                 var record = new PipelineRunRecord
                 {
                     BrandId = store.BrandId, BrandName = store.BrandName, StoreId = store.StoreId, StoreName = store.Name, StoreIntegrationId = store.Id,
                     SquareLocationId = result.LocationId, FourthLocationCode = result.Groups.SiteCode, SourceSystem = "Square", TargetSystem = "Fourth",
-                    DataType = Kind, Status = result.Holds.Count == 0 ? "Preview" : "HeldPreview", RowCount = result.Rows,
+                    DataType = combined ? PortalSalesReconciliation.PreviewKind : Kind,
+                    Status = result.Holds.Count == 0 ? "Preview" : "HeldPreview", RowCount = result.Rows,
                     PeriodStartUtc = result.StartUtc, PeriodEndUtc = result.EndUtc, TransactionDate = input.TradingDay.Value.ToDateTime(TimeOnly.MinValue),
                     PayloadFormat = "csv", Payload = Encoding.UTF8.GetString(result.Payload),
                     OutputFileName = $"fourth-reconciliation-{store.Id}-{input.TradingDay.Value:yyyy-MM-dd}.csv",
@@ -96,7 +112,9 @@ namespace web.pipeline.fourth.com.Controllers
                 or TimeZoneNotFoundException or InvalidTimeZoneException or CsvHelper.CsvHelperException ||
                 ex is OperationCanceledException && !ct.IsCancellationRequested)
             {
-                ModelState.AddModelError(string.Empty, "Could not assemble this Square/CSV preview. Check the Square grant, mapping, date and configured cutover. Nothing was sent.");
+                ModelState.AddModelError(string.Empty, combined
+                    ? "HOLD: Square sales, refunds and inventory could not be verified together. Check the refund review and Square connection. No partial CSV was saved or sent."
+                    : "Could not assemble this Square/CSV preview. Check the Square grant, mapping, date and configured cutover. Nothing was sent.");
             }
             return await IndexView(input, ct);
         }
@@ -116,10 +134,10 @@ namespace web.pipeline.fourth.com.Controllers
 
         private async Task<SquareDailyRunDetails> ReadDetails(SquareDailyRunSummary record, SquareDailySnapshot snapshot, CancellationToken ct)
         {
-            var entries = await db.PipelineEventLogs.AsNoTracking().Where(x => x.PipelineRunRecordId == record.Id && x.DataType == Kind &&
-                x.EventType == ComparisonEvent).OrderByDescending(x => x.Id).Take(10).Select(x => x.DetailsJson).ToListAsync(ct);
-            var latestDashboard = Read<SquareDailyDashboardResult>(await db.PipelineEventLogs.AsNoTracking()
-                .Where(x => x.PipelineRunRecordId == record.Id && x.DataType == Kind && x.EventType == DashboardEvent)
+            var events = ReviewEvents(record.Id);
+            var entries = await events.Where(x => x.EventType == ComparisonEvent)
+                .OrderByDescending(x => x.Id).Take(10).Select(x => x.DetailsJson).ToListAsync(ct);
+            var latestDashboard = Read<SquareDailyDashboardResult>(await events.Where(x => x.EventType == DashboardEvent)
                 .OrderByDescending(x => x.Id).Select(x => x.DetailsJson).FirstOrDefaultAsync(ct));
             return new SquareDailyRunDetails(record, snapshot, entries.Select(x => Read<SquareDailyIndependentResult>(x))
                 .Where(x => x != null && x.PayloadSha256 == snapshot.PayloadSha256).ToArray(),
@@ -196,6 +214,9 @@ namespace web.pipeline.fourth.com.Controllers
             var amounts = checks.Select(pair =>
             {
                 var metric = snapshot.Evidence.Measures.Single(x => x.Key == pair.Item1);
+                if (metric.Key == "checks" && snapshot.Evidence.Measures.Any(m => m.Key == "refund-vat"))
+                    return new SquareDailyIndependentMeasure("Completed sale checks", false, pair.Item2,
+                        metric.Square - snapshot.Evidence.Measures.Single(m => m.Key == "refund-count").Square, metric.Key);
                 return new SquareDailyIndependentMeasure(metric.Label, metric.Money, pair.Item2, metric.Square, metric.Key);
             }).ToArray();
             var outcome = new SquareDailyIndependentResult(input.Reference.Trim(), actor, DateTime.UtcNow, snapshot.PayloadSha256,
@@ -223,24 +244,29 @@ namespace web.pipeline.fourth.com.Controllers
         private static bool DigestMatches(string csv, SquareDailySnapshot snapshot) => csv != null &&
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csv))) == snapshot.PayloadSha256;
 
-        private IQueryable<PipelineRunRecord> Runs() => db.PipelineRunRecords.AsNoTracking().Where(x => x.DataType == Kind);
+        private IQueryable<PipelineRunRecord> Runs() => db.PipelineRunRecords.AsNoTracking()
+            .Where(x => x.DataType == Kind || x.DataType == PortalSalesReconciliation.PreviewKind);
+        private IQueryable<PipelineEventLog> ReviewEvents(int id) => db.PipelineEventLogs.AsNoTracking()
+            .Where(x => x.PipelineRunRecordId == id && (x.DataType == Kind || x.DataType == PortalSalesReconciliation.PreviewKind));
         private async Task<SquareDailySnapshot> ReadSnapshot(int id, CancellationToken ct) =>
-            Read<SquareDailySnapshot>(await db.PipelineEventLogs.AsNoTracking().Where(x => x.PipelineRunRecordId == id &&
-                x.DataType == Kind && x.EventType == SnapshotEvent).Select(x => x.DetailsJson).SingleOrDefaultAsync(ct));
+            Read<SquareDailySnapshot>(await ReviewEvents(id).Where(x => x.EventType == SnapshotEvent)
+                .Select(x => x.DetailsJson).SingleOrDefaultAsync(ct));
         private static T Read<T>(string json) where T : class => string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<T>(json);
         private static PipelineEventLog Event(PipelineRunRecord record, string name, string status, string json) => new()
         {
             PipelineRunRecordId = record.Id, BrandId = record.BrandId, StoreId = record.StoreId, StoreIntegrationId = record.StoreIntegrationId,
             SquareLocationId = record.SquareLocationId, TransactionDate = record.TransactionDate, PeriodStartUtc = record.PeriodStartUtc,
-            PeriodEndUtc = record.PeriodEndUtc, SourceSystem = "Square", TargetSystem = "Fourth", DataType = Kind, Stage = "Reconciliation",
+            PeriodEndUtc = record.PeriodEndUtc, SourceSystem = "Square", TargetSystem = "Fourth", DataType = record.DataType, Stage = "Reconciliation",
             EventType = name, Status = status, DetailsJson = json, WhenCreatedUTC = DateTime.UtcNow, WhenUpdatedUTC = DateTime.UtcNow
         };
 
-        private IQueryable<SquareDailyStoreChoice> StoreChoices() =>
+        private IQueryable<SquareDailyStoreChoice> StoreChoices(int? integrationId = null) =>
             db.StoreIntegrations.AsNoTracking().Where(x => x.Active && x.IntegrationType == IntegrationTypes.SquareToFourthPosSales &&
+                (!integrationId.HasValue || x.Id == integrationId.Value) &&
                 x.Store.Active && x.Store.Brand.Active && x.SquareStoreConfigs.Count(c => c.Active) == 1 &&
                 x.FourthSalesApiStoreConfigs.Count(c => c.Active) == 1 && x.FourthSalesApiStoreConfigs.Any(c => c.Active && c.MappingsConfirmed))
-            .Select(x => new SquareDailyStoreChoice(x.Id, x.StoreId, x.Store.BrandId, x.Store.Brand.Name, x.Store.Name));
+            .Select(x => new SquareDailyStoreChoice(x.Id, x.StoreId, x.Store.BrandId, x.Store.Brand.Name, x.Store.Name,
+                x.SquareStoreConfigs.Where(c => c.Active).Select(c => c.LocationId).First()));
 
         private async Task<IActionResult> IndexView(SquareDailySalesInput input, CancellationToken ct)
         {
@@ -269,11 +295,12 @@ namespace web.pipeline.fourth.com.Controllers
         [Required, Range(typeof(decimal), "0", "1000000000")] public decimal? Captured { get; set; }
         public bool ConfirmMatchingWindow { get; set; }
     }
-    public sealed record SquareDailyStoreChoice(int Id, int StoreId, int BrandId, string BrandName, string Name);
+    public sealed record SquareDailyStoreChoice(int Id, int StoreId, int BrandId, string BrandName, string Name, string LocationId);
     public sealed record SquareDailyRunSummary(int Id, string Brand, string Store, string Location, DateTime Day,
         DateTime StartUtc, DateTime EndUtc, string Status, DateTime CreatedAtUtc, int Rows);
     public sealed record SquareDailySnapshot(string Environment, string TimeZone, string Cutover, bool Provisional, string PayloadSha256,
-        string MappingSha256, IReadOnlyList<string> Holds, SquareDailySalesEvidence Evidence, SquareDashboardBasis DashboardBasis = null);
+        string MappingSha256, IReadOnlyList<string> Holds, SquareDailySalesEvidence Evidence, SquareDashboardBasis DashboardBasis = null,
+        bool IncludesDailyRefunds = false, IReadOnlyList<SquareInferredSkip> InferredSkips = null);
     public sealed record SquareDailyIndependentMeasure(string Label, bool Money, decimal SquareReport, decimal Pulled, string Key = null);
     public sealed record SquareDailyIndependentResult(string Reference, string Operator, DateTime AtUtc, string PayloadSha256,
         IReadOnlyList<SquareDailyIndependentMeasure> Measures, bool Matches);

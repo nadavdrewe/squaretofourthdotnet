@@ -1,0 +1,11 @@
+<Project>
+  <Target Name="UseReviewedApiOnlyDispatchPolicy" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(ReviewedPolicySource)')" Text="Reviewed API-only dispatch source was not supplied." />
+    <ItemGroup>
+      <_PriorPolicy Include="@(Compile)" Condition="'%(Filename)' == 'SquareDailySalesDispatchReview'" />
+      <Compile Remove="@(_PriorPolicy)" />
+      <Compile Include="$(ReviewedPolicySource)" />
+    </ItemGroup>
+    <Error Condition="'@(_PriorPolicy->Count())' != '1'" Text="Expected exactly one dispatch policy in the pinned worker source." />
+  </Target>
+</Project>

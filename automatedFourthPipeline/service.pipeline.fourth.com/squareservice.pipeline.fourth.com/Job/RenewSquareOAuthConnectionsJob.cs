@@ -52,13 +52,13 @@ namespace squareservice.pipeline.fourth.com.Job
                 foreach (var brandId in overdueBrands)
                 {
                     context.CancellationToken.ThrowIfCancellationRequested();
-                    await alerts.NotifyFailureAsync(new PipelineFailureAlert
+                    await alerts.NotifySafelyAsync(new PipelineFailureAlert
                     {
                         Scope = "Square OAuth renewal " + environment,
                         BrandName = "Brand " + brandId.ToString(CultureInfo.InvariantCulture),
                         DataType = "Square OAuth",
                         Status = "Overdue"
-                    });
+                    }, logger);
                 }
             }
         }

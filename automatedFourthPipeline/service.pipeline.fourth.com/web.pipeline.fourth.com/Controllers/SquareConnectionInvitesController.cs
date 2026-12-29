@@ -89,8 +89,9 @@ namespace web.pipeline.fourth.com.Controllers
                 return await FormAsync(input);
             }
             var now = DateTime.UtcNow;
+            var inventory = application.Environment == SquareOAuthEnvironment.Production;
             var code = await SquareConnectionInvites.IssueAsync(db, input.BrandId, application,
-                attendance, merchant, now, HttpContext.RequestAborted);
+                attendance, merchant, now, HttpContext.RequestAborted, includeInventory: inventory);
             if (code == null)
             {
                 ModelState.AddModelError(string.Empty, "This integration or application is unavailable, or the integration is already bound to a Square merchant.");
@@ -99,7 +100,44 @@ namespace web.pipeline.fourth.com.Controllers
             Response.Headers["Referrer-Policy"] = "no-referrer";
             return View("Issued", new SquareConnectionInviteIssued(input.BrandId, code, application.Environment,
                 attendance, CustomerInvitationLifetime.EarliestExpiry(now),
-                new Uri(new Uri(application.RedirectUri), "/square/connect").AbsoluteUri));
+                new Uri(new Uri(application.RedirectUri), "/square/connect").AbsoluteUri, inventory));
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> IssueInventoryUpgrade(int brandId)
+        {
+            var ct = HttpContext.RequestAborted;
+            var credential = await FindUpgradeableAsync(brandId);
+            var binding = SquareOAuthTokenMetadata.FromStoredValue(credential?.SupplimentalData2);
+            var application = credential == null ? null : await configuration.GetApplicationAsync(binding.SquareOAuthApplicationId.Value);
+            if (credential == null || !configuration.TryValidate(application, out _, out _) || application.RedirectUri.Length > 500)
+            {
+                ModelState.AddModelError(string.Empty, "There is no eligible Production Square connection to upgrade.");
+                return await FormAsync(new SquareConnectionInviteInput { BrandId = brandId });
+            }
+            var attendance = binding.SquareScopes.Contains(SquareOAuthReadScopes.Timecards, StringComparer.Ordinal);
+            var now = DateTime.UtcNow;
+            var code = await SquareConnectionInvites.IssueAsync(db, brandId, application, attendance, binding.SquareMerchantId, now, ct,
+                includeInventory: true, replacesCredentialId: credential.Id);
+            if (code == null)
+            {
+                ModelState.AddModelError(string.Empty, "The existing Square connection changed. Reload the integration before issuing a code.");
+                return await FormAsync(new SquareConnectionInviteInput { BrandId = brandId });
+            }
+            Response.Headers["Referrer-Policy"] = "no-referrer";
+            return View("Issued", new SquareConnectionInviteIssued(brandId, code, application.Environment, attendance,
+                CustomerInvitationLifetime.EarliestExpiry(now), new Uri(new Uri(application.RedirectUri), "/square/connect").AbsoluteUri, true, true));
+        }
+
+        private async Task<data.pipeline.fourth.com.Models.Credentials.BaseCredential> FindUpgradeableAsync(int brandId)
+        {
+            var active = await SquareWorkerOAuthProbe.BrandCredentials(db, brandId).AsNoTracking()
+                .Where(x => x.Active).Take(2).ToListAsync(HttpContext.RequestAborted);
+            if (active.Count != 1 || active[0].BaseEndpoint != SquareOAuthEnvironment.ProductionBaseUrl) return null;
+            var binding = SquareOAuthTokenMetadata.FromStoredValue(active[0].SupplimentalData2);
+            return binding?.SquareOAuthApplicationId is > 0 && binding.SquareEnvironment == SquareOAuthEnvironment.Production &&
+                !string.IsNullOrWhiteSpace(binding.SquareMerchantId) && binding.SquareScopes is { Length: > 0 } &&
+                !SquareOAuthReadScopes.HasInventory(binding.SquareScopes) ? active[0] : null;
         }
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -117,6 +155,7 @@ namespace web.pipeline.fourth.com.Controllers
             ViewData["BrandName"] = brand.Name;
             ViewData["OwnerContact"] = brand.ContactEmail;
             ViewData["BrandActive"] = brand.Active;
+            ViewData["CanUpgradeInventory"] = brand.Active && await FindUpgradeableAsync(input.BrandId) != null;
             var applications = await db.SquareOAuthApplications.AsNoTracking().Where(x => x.Active)
                 .OrderBy(x => x.Environment == SquareOAuthEnvironment.Production ? 0 : 1).ThenBy(x => x.Name)
                 .Select(x => new { x.Id, Name = x.Name + " – " + x.Environment }).ToListAsync();
@@ -124,7 +163,7 @@ namespace web.pipeline.fourth.com.Controllers
             ViewData["Applications"] = new SelectList(applications, "Id", "Name", input.ApplicationId);
             ViewData["Invites"] = await db.SquareConnectionInvites.AsNoTracking().Where(x => x.BrandId == input.BrandId)
                 .OrderByDescending(x => x.Id).Take(10)
-                .Select(x => new SquareConnectionInviteSummary(x.Id, x.ExpiresAtUtc, x.RedeemedAtUtc, x.RevokedAtUtc))
+                .Select(x => new SquareConnectionInviteSummary(x.Id, x.ExpiresAtUtc, x.RedeemedAtUtc, x.RevokedAtUtc, x.CompletedAtUtc))
                 .ToListAsync();
             return View("Manage", input);
         }
@@ -145,6 +184,6 @@ namespace web.pipeline.fourth.com.Controllers
     }
 
     public sealed record SquareConnectionInviteIssued(int BrandId, string Code, string Environment,
-        bool IncludeAttendance, DateTime ExpiresAtUtc, string PublicUrl);
-    public sealed record SquareConnectionInviteSummary(int Id, DateTime ExpiresAtUtc, DateTime? RedeemedAtUtc, DateTime? RevokedAtUtc);
+        bool IncludeAttendance, DateTime ExpiresAtUtc, string PublicUrl, bool IncludeInventory = false, bool IsUpgrade = false);
+    public sealed record SquareConnectionInviteSummary(int Id, DateTime ExpiresAtUtc, DateTime? RedeemedAtUtc, DateTime? RevokedAtUtc, DateTime? CompletedAtUtc = null);
 }

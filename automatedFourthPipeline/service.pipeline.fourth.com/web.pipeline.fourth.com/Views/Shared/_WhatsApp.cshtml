@@ -1,0 +1,21 @@
+@model string
+@{
+    var inline = Model == "inline";
+    const string phone = "447838061678";
+}
+@if (phone.Length == 12 && phone.StartsWith("44") && phone.All(char.IsAsciiDigit))
+{
+    <a class="@(inline ? "button button-primary" : "portal-whatsapp")"
+       href="https://wa.me/@phone" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"
+       aria-label="Chat with Nadav on WhatsApp (opens in a new tab)">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd" d="M12 1a11 11 0 0 0-9.53 16.5L1 23l5.67-1.4A11 11 0 1 0 12 1Zm0 2a9 9 0 1 1-5 16.5l-3.2.8.82-3.13A9 9 0 0 1 12 3Z"/>
+            <path d="M8 6.8c-.55 0-1.7 1.1-1.7 2.6 0 2.6 4.2 8 8.8 8 1 0 2.65-.86 2.65-2.4 0-.4-2.66-1.7-3-1.7-.35 0-1.1 1.44-1.5 1.44-.74 0-4-2.55-4-3.57 0-.4 1.14-1.05 1.14-1.55L9.2 7.1c-.13-.3-.7-.3-1.2-.3Z"/>
+        </svg>
+        <span>Chat on WhatsApp</span>
+    </a>
+}
+else if (inline)
+{
+    <a class="button button-primary" href="mailto:nadavdrewe@gmail.com">Email Nadav</a>
+}

@@ -6,9 +6,13 @@
     <dt>Connection page</dt><dd><a href="@Model.PublicUrl">@Model.PublicUrl</a></dd>
     <dt>One-time code</dt><dd><code>@Model.Code</code></dd>
     <dt>Environment</dt><dd>@Model.Environment</dd>
-    <dt>Access</dt><dd>@(Model.IncludeAttendance ? "POS sales and worked hours" : "POS sales")</dd>
+    <dt>Access</dt><dd>@(Model.IncludeAttendance ? "POS sales and worked hours" : "POS sales")@(Model.IncludeInventory ? " · read-only inventory for refunds" : "")</dd>
     <dt>Expires (UTC)</dt><dd>@Model.ExpiresAtUtc.ToString("u")</dd>
 </dl>
+@if (Model.IsUpgrade)
+{
+    <p>The current Square connection stays in place until the same merchant approves and the new permissions are verified.</p>
+}
 <p>Only the most recently generated code works. Generating another one cancels this invitation.</p>
 <details>
     <summary>Testing as the merchant on this device?</summary>

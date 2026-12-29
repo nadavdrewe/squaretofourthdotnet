@@ -46,7 +46,8 @@ namespace domain.pipeline.fourth.com.Services.Square
 
                 var type = csv.GetField("TransactionTypeCode");
                 if (type != TransactionTypeCodes.SALES_ITEM && type != TransactionTypeCodes.MODIFIER_ITEM &&
-                    type != TransactionTypeCodes.DISC_ITEM && type != TransactionTypeCodes.SERVICE_CHARGE) continue;
+                    type != TransactionTypeCodes.DISC_ITEM && type != TransactionTypeCodes.SERVICE_CHARGE &&
+                    type is not ("VOID_ITEM" or "VOID_ERROR")) continue;
                 var major = csv.GetField("MajorGroupDesc");
                 var family = csv.GetField("FamilyGroupDesc");
                 if (string.IsNullOrWhiteSpace(major) || string.IsNullOrWhiteSpace(family) ||

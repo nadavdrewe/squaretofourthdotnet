@@ -22,6 +22,146 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
     [TestFixture]
     public class SquareSalesWindowAcquisitionTests
     {
+        [TestCase(null)]
+        [TestCase("missing")]
+        [TestCase("future-category")]
+        [TestCase("corrected")]
+        [TestCase("wrong-sku")]
+        [TestCase("wrong-store")]
+        [TestCase("wrong-seller")]
+        [TestCase("wrong-parent")]
+        [TestCase("wrong-version")]
+        [TestCase("ambiguous")]
+        [TestCase("temporary-failure")]
+        [TestCase("batch-recovered")]
+        [TestCase("batch-future")]
+        [TestCase("batch-wrong-id")]
+        [TestCase("batch-ambiguous")]
+        [TestCase("batch-deleted")]
+        [TestCase("batch-errors")]
+        [TestCase("forbidden")]
+        [TestCase("throttled")]
+        [TestCase("list-down")]
+        public async Task ClosedSalesResolveCatalogueByVersionOrHoldWithoutChangingTender(string fault)
+        {
+            var day = new DateOnly(2026, 12, 8);
+            var clock = new SquareSalesTradingClock("Europe/London");
+            var window = clock.Window(day);
+            const string time = "2026-12-08T09:00:00Z";
+            object M(int amount) => new { amount, currency = "GBP" };
+            object Variation(long version, string sku) => new { id = "variation", version, type = "ITEM_VARIATION",
+                item_variation_data = new { item_id = "parent", sku } };
+            object Parent(long version, string category) => new { id = "parent", version, type = "ITEM",
+                item_data = new { reporting_category = new { id = category } } };
+            object Category(string id, long version, string name) => new { id, version, type = "CATEGORY",
+                category_data = new { name } };
+            object Line(string uid, long version) => new { uid, name = "Same product", quantity = "1",
+                catalog_object_id = "variation", catalog_version = version, total_money = M(100),
+                total_tax_money = M(0), base_price_money = M(100), total_discount_money = M(0) };
+            var order = new { id="test-check", location_id="store", state="COMPLETED", created_at=time, closed_at=time,
+                total_money=M(300), total_tax_money=M(0), total_tip_money=M(0), total_discount_money=M(0),
+                tenders=new[] { new { id="tender", payment_id="payment", type="CASH", amount_money=M(300) } },
+                line_items=new[] { Line("one", 100), Line("two", 200), Line("three", 100) } };
+            var pay = new { id="payment", order_id="test-check", location_id="store", status="COMPLETED",
+                created_at=time, amount_money=M(300), total_money=M(300), tip_money=M(0), source_type="CASH" };
+            bool missingGroup = fault is "corrected" or "ambiguous" || fault?.StartsWith("wrong-") == true;
+            var history = new List<string>();
+            using var http = new HttpClient(new SquareStub(request =>
+            {
+                var path = request.RequestUri.AbsolutePath;
+                if (path == "/v2/team-members/search") return Task.FromResult(Json(new { team_members = Array.Empty<object>() }));
+                if (path == "/v2/catalog/list") return Task.FromException<HttpResponseMessage>(new HttpRequestException("lost list"));
+                if (path == "/v2/orders/search") return Task.FromResult(Json(new {orders=new[] { order }}));
+                if (path == "/v2/payments") return Task.FromResult(Json(new { payments=new[] { pay }}));
+                if (path == "/v2/refunds") return Task.FromResult(Json(new { refunds=Array.Empty<object>() }));
+                request.RequestUri.Host.ShouldBe("connect.squareup.com");
+                request.Headers.Authorization?.Parameter.ShouldBe("fixture");
+                if (path == "/v2/catalog/batch-retrieve")
+                {
+                    history.Add("batch");
+                    request.Method.ShouldBe(HttpMethod.Post);
+                    using var body=JsonDocument.Parse(request.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+                    body.RootElement.GetProperty("object_ids").EnumerateArray().Single().GetString().ShouldBe("old-cat");
+                    body.RootElement.GetProperty("catalog_version").GetInt64().ShouldBe(100);
+                    var good = Category("old-cat", 90, "Food Extra");
+                    return Task.FromResult(fault switch
+                    {
+                        "batch-recovered" => Json(new { objects = new[] { good } }),
+                        "batch-future" => Json(new { objects = new[] { Category("old-cat", 101, "Future") } }),
+                        "batch-wrong-id" => Json(new { objects = new[] { Category("other", 90, "Wrong") } }),
+                        "batch-ambiguous" => Json(new { objects = new[] { good, good } }),
+                        "batch-deleted" => Json(new { objects = new [] { new { type="CATEGORY", id="old-cat", version=90, is_deleted=true, category_data=new { name="Food" } } } }),
+                        "batch-errors" => Json(new { objects = new[] { good }, errors = new[] { new { code = "INTERNAL_SERVER_ERROR" } } }),
+                        _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                    });
+                }
+                var old = request.RequestUri.Query.Contains("catalog_version=100");
+                history.Add(path + (old ? "-100" : "-200"));
+                if (path.EndsWith("/variation"))
+                {
+                    var version = old ? 100 : 200;
+                    return Task.FromResult(Json(new { @object=Variation(version, old ? "old-sku" : "new-sku"),
+                        related_objects = new object[] { old && missingGroup
+                            ? new { id="parent", version, type="ITEM", item_data=new { categories = fault == "ambiguous"
+                                ? new[] { new { id="one" }, new { id="two" } } : [] } }
+                            : Parent(version, old ? "old-cat" : "new-cat") } }));
+                }
+                if (path.EndsWith("/old-cat") && fault != null && fault != "list-down")
+                    return Task.FromResult(fault == "future-category"
+                        ? Json(new { @object = Category("old-cat", 101, "Future group") })
+                        : new HttpResponseMessage(fault switch {
+                            "missing" => HttpStatusCode.NotFound, "forbidden" => HttpStatusCode.Forbidden,
+                            "throttled" => HttpStatusCode.TooManyRequests, _ => HttpStatusCode.ServiceUnavailable }));
+                return Task.FromResult(Json(new { @object=old ? Category("old-cat",90,"Hot Drinks") : Category("new-cat",190,"Cold Drinks") }));
+            }));
+            var generator=new SquareToFourthCSVGenerator("fixture","https://connect.squareup.com",http)
+            {
+                _squareBrandSalesDataset=new SquareBrandSalesDataset { allProductVariations = [
+                    new CatalogObjectItemVariation { Id="variation", Version=300, ItemVariationData=new CatalogItemVariation { ItemId="present", Sku="current-sku" } }],
+                    allItems=[new CatalogObjectItem { Id="present", Version=300, ItemData=new CatalogItem { CategoryId="present-cat" } }],
+                    allCategories=[new CatalogObjectCategory { Id="present-cat", Version=300, CategoryData=new CatalogCategory { Name="Current group" } }],
+                    allEmployees=[] }
+            };
+            if (fault == "list-down")
+            {
+                await generator.GatherDataForBrand(allowHistoricalFallback: true);
+                generator._squareBrandSalesDataset.HistoricalLookupOnly.ShouldBeTrue();
+                generator._squareBrandSalesDataset.allItems.ShouldBeEmpty();
+            }
+            generator._squareBrandSalesDataset.CategoryCorrection = new(
+                fault == "wrong-seller" ? "other" : "seller", fault == "wrong-store" ? "other" : "store",
+                fault == "wrong-parent" ? "other" : "parent", "variation", fault == "wrong-version" ? 99 : 100,
+                fault == "wrong-sku" ? "other" : "old-sku", "Reviewed");
+            var result=await generator.GatherDataForLocation(window.StartUtc,window.EndUtc,
+                new Location {Id="store", MerchantId="seller", Timezone="Europe/London"},clock);
+            result.DataGatherResult.ShouldBe(DataGatherResult.Complete, result.Exception?.ToString());
+            var mapping=SquareExportTestMapping.For(generator,"UNIT");
+            var rows=generator.CreateSalesRows(mapping).ToArray();
+            var sales=rows.Where(x=>x.TransactionTypeCode==TransactionTypeCodes.SALES_ITEM).ToArray();
+            var expected = fault switch {
+                null or "list-down" => "Hot Drinks", "corrected" => "Reviewed", "batch-recovered" => "Food Extra",
+                _ => SquareSalesCategory.Unclassified };
+            sales.Select(x=>x.MajorGroupDesc).ShouldBe(new[] { expected, "Cold Drinks", expected });
+            sales[1].SalesItemPLU.ShouldBe("new-sku");
+            if (fault==null) sales[0].SalesItemPLU.ShouldBe("old-sku");
+            rows.Single(x=>x.TransactionTypeCode==TransactionTypeCodes.TENDER).TenderAmount.ShouldBe(3m);
+            history.Count(x=>x.EndsWith("/variation-100")).ShouldBe(1);
+            history.Count(x => x != "batch").ShouldBe(missingGroup ? 3 : 4);
+            history.Count(x => x == "batch").ShouldBe(fault == "temporary-failure" || fault?.StartsWith("batch-") == true ? 1 : 0);
+            using var csv=new MemoryStream();
+            SquarePosSalesPreview.WriteCsv(csv,rows);
+            var bytes=csv.ToArray();
+            using var reader=new StringReader(System.Text.Encoding.UTF8.GetString(bytes));
+            var groups=PosGatewayGroupManifest.Read(reader);
+            groups.UnclassifiedRows.ShouldBe(expected == SquareSalesCategory.Unclassified ? 2 : 0);
+            var holds=SquarePosPayloadPolicy.Review(
+                SquareSalesTenderReconciliation.CheckCsv(generator._squareLocationDatasets,bytes),
+                SquareSalesDetailReconciliation.CheckCsv(generator._squareLocationDatasets,bytes),
+                groups,bytes.Length,mapping,day,SquarePosCsvStructure.Check(bytes),true);
+            holds.Contains("GroupClassification").ShouldBe(expected == SquareSalesCategory.Unclassified);
+            if (fault is "batch-recovered" or "list-down") holds.ShouldBeEmpty();
+        }
+
         [Test, Explicit("Requires the privately saved Square Production order response and matching historical preview CSV.")]
         public async Task ReplaysActualPipelineLondonFullCompThroughTheCsvWriter()
         {
@@ -49,16 +189,33 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
                     if (parser.GetField("CheckCode") == orderId && parser.GetField("TransactionTypeCode") == TransactionTypeCodes.SALES_ITEM)
                         itemMappings.Add(parser.GetField("SalesItemGUID"), parser.GetField("SalesItemPLU"));
             }
+            var replaySkus = raw.GetProperty("line_items").EnumerateArray()
+                .Where(l => l.TryGetProperty("catalog_version", out var v) && v.ValueKind == JsonValueKind.Number && v.GetInt64() > 0)
+                .GroupBy(l => (Id: l.GetProperty("catalog_object_id").GetString(), Version: l.GetProperty("catalog_version").GetInt64()))
+                .ToDictionary(g => g.Key, g => itemMappings[g.First().GetProperty("uid").GetString()]);
+            HttpResponseMessage CatalogFixture(Uri uri)
+            {
+                var version = long.Parse(uri.Query.Split('&').Single(p => p.StartsWith("catalog_version=", StringComparison.Ordinal))
+                    .Substring("catalog_version=".Length), CultureInfo.InvariantCulture);
+                var id = Uri.UnescapeDataString(uri.Segments.Last());
+                if (id == "replay-category")
+                    return Json(new { @object = new { id, version, type = "CATEGORY", category_data = new { name = "Replay fixture group" } } });
+                return Json(new { @object = new { id, version, type = "ITEM_VARIATION",
+                        item_variation_data = new { item_id = "replay-parent", sku = replaySkus[(id, version)] } },
+                    related_objects = new[] { new { id = "replay-parent", version, type = "ITEM",
+                        item_data = new { reporting_category = new { id = "replay-category" } } } } });
+            }
             using var http = new HttpClient(new SquareStub(request => Task.FromResult(request.RequestUri.AbsolutePath switch
             {
                 "/v2/orders/search" => Json(new { orders = new[] { raw } }),
                 "/v2/payments" => Json(new { payments = Array.Empty<object>() }),
                 "/v2/refunds" => Json(new { refunds = Array.Empty<object>() }),
+                var path when path.StartsWith("/v2/catalog/object/", StringComparison.Ordinal) => CatalogFixture(request.RequestUri),
                 _ => throw new InvalidOperationException("Unexpected replay request.")
             })));
             var clock = new SquareSalesTradingClock("Europe/London");
             var (start, end) = clock.Window(new DateOnly(2026, 11, 18));
-            var generator = new SquareToFourthCSVGenerator("fixture-token", "https://square.example", http)
+            var generator = new SquareToFourthCSVGenerator("fixture-token", "https://connect.squareup.com", http)
             {
                 _squareBrandSalesDataset = new SquareBrandSalesDataset
                 {
@@ -90,8 +247,12 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             audit.Measures.Single(x => x.Key == "net-tenders").Fourth.ShouldBe(0m);
         }
 
-        [Test]
-        public async Task PaymentCapturedBeforeCutoffExportsOnceWhenCheckClosesInLaterWindow()
+        [TestCase("listed", "B1")]
+        [TestCase("recovered", "B1")]
+        [TestCase("absent", "")]
+        [TestCase("older", "")]
+        [TestCase("other-parent", "")]
+        public async Task PaymentCapturedBeforeCutoffExportsOnceWhenCheckClosesInLaterWindow(string mode, string expectedCode)
         {
             var clock = new SquareSalesTradingClock("Europe/London");
             var day = new DateOnly(2026, 11, 18);
@@ -108,7 +269,8 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             var order = new { id = "late-check", location_id = "store", state = "COMPLETED", created_at = opened, closed_at = closed,
                 total_money = money, total_tax_money = zero, total_discount_money = zero, total_tip_money = zero,
                 tenders = new[] { new { id = "tender", payment_id = "old-payment", location_id = "store", amount_money = money, type = "CASH" } },
-                line_items = new[] { new { uid = "line", name = "Test sale", quantity = "1", base_price_money = money, total_money = money,
+                line_items = new[] { new { uid = "line", name = "Test sale", catalog_object_id = "test-var", catalog_version = 100,
+                    quantity = "1", base_price_money = money, total_money = money,
                     total_tax_money = zero, total_discount_money = zero } } };
             var windowStart = DateTime.MinValue;
             var linkedReads = 0;
@@ -116,6 +278,13 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             {
                 switch (request.RequestUri.AbsolutePath)
                 {
+                    case "/v2/catalog/object/test-var":
+                        mode.ShouldNotBe("listed");
+                        request.RequestUri.Query.ShouldContain("catalog_version=100");
+                        return Json(new { @object = new { id = "test-var", type = "ITEM_VARIATION",
+                            version = mode == "older" ? 90 : 100,
+                            item_variation_data = new { item_id = mode == "other-parent" ? "other" : "test-item",
+                                sku = mode == "absent" ? null : "B1" } } });
                     case "/v2/orders/search":
                         using (var body = JsonDocument.Parse(await request.Content.ReadAsStringAsync()))
                             windowStart = body.RootElement.GetProperty("query").GetProperty("filter").GetProperty("date_time_filter")
@@ -134,9 +303,16 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             }));
             async Task<(SquareToFourthCSVGenerator Generator, DataGatherResultAndException Result)> Gather((DateTime StartUtc, DateTime EndUtc) window)
             {
-                var generator = new SquareToFourthCSVGenerator("fixture-token", "https://square.example", http)
+                var generator = new SquareToFourthCSVGenerator("fixture-token", "https://connect.squareup.com", http)
                 {
-                    _squareBrandSalesDataset = new SquareBrandSalesDataset { allProductVariations = [], allItems = [], allCategories = [], allEmployees = [] }
+                    _squareBrandSalesDataset = new SquareBrandSalesDataset
+                    {
+                        allProductVariations = [new CatalogObjectItemVariation { Id = "test-var", Version = 100,
+                            ItemVariationData = new CatalogItemVariation { ItemId = "test-item", Sku = mode == "listed" ? "B1" : null } }],
+                        allItems = [new CatalogObjectItem { Id = "test-item", Version = 90, ItemData = new CatalogItem { CategoryId = "food" } }],
+                        allCategories = [new CatalogObjectCategory { Id = "food", Version = 80, CategoryData = new CatalogCategory { Name = "Food" } }],
+                        allEmployees = []
+                    }
                 };
                 return (generator, await generator.GatherDataForLocation(window.StartUtc, window.EndUtc,
                     new Location { Id = "store", Timezone = "Europe/London" }, clock, keepEmptyForAudit: true));
@@ -157,11 +333,26 @@ namespace tests.domain.pipelines.fourth.com.FourthSales
             using var csv = new MemoryStream();
             SquarePosSalesPreview.WriteCsv(csv, rows);
             var payload = csv.ToArray();
-            SquarePosCsvStructure.Check(payload).ShouldBeEmpty();
+            var structural = SquarePosCsvStructure.Check(payload);
+            rows.Single(r => r.TransactionTypeCode == "SALES_ITEM").SalesItemPLU.ShouldBe(expectedCode);
+            if (mode != "listed") later._squareBrandSalesDataset.allProductVariations.Single().ItemVariationData.Sku.ShouldBeNull();
             var tenders = SquareSalesTenderReconciliation.CheckCsv(later._squareLocationDatasets, payload);
             var detail = SquareSalesDetailReconciliation.CheckCsv(later._squareLocationDatasets, payload);
             tenders.Passed.ShouldBeTrue();
-            detail.Passed.ShouldBeTrue();
+            if (expectedCode == "")
+            {
+                structural.ShouldContain("MissingProductCode");
+                var issue = detail.Sample.Single();
+                issue.Code.ShouldBe("MissingProductCode");
+                issue.OrderId.ShouldBe("late-check");
+                issue.LineId.ShouldBe("line");
+                issue.Explanation.ShouldContain("Test sale");
+            }
+            else
+            {
+                structural.ShouldBeEmpty();
+                detail.Passed.ShouldBeTrue();
+            }
             var audit = SquareDailySalesAudit.Compare(later._squareLocationDatasets, payload, closeDay.StartUtc, closeDay.EndUtc, tenders, detail);
             audit.RawIssueCount.ShouldBe(0);
             audit.UnexplainedNet(0m).ShouldBe(0m);

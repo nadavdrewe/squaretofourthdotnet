@@ -13,6 +13,9 @@ namespace data.pipeline.fourth.com.Models.Credentials
         public string CodeHash { get; set; }
         public string ExpectedMerchantId { get; set; }
         public bool IncludeAttendance { get; set; }
+        public bool IncludeInventory { get; set; }
+        public int? ReplacesCredentialId { get; set; }
+        public DateTime? CompletedAtUtc { get; set; }
         public DateTime CreatedAtUtc { get; set; }
         public DateTime ExpiresAtUtc { get; set; }
         public DateTime? RedeemedAtUtc { get; set; }

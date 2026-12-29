@@ -1,0 +1,36 @@
+@model NightlyDay
+@{ var n = Model.Night; ViewData["Title"] = n.Store.Name + " · " + n.Day; }
+<a class="back-link" asp-action="Index" asp-route-brandId="@Model.Brand.Id" asp-route-storeId="@(Model.History.AllStores ? (int?)null : n.Store.Id)"
+   asp-route-from="@Model.History.From?.ToString("yyyy-MM-dd")" asp-route-until="@((Model.History.Until ?? n.Day).ToString("yyyy-MM-dd"))"
+   asp-route-page="@Model.History.StorePage">← Back to sales history</a>
+<section class="merchant-hero">
+    <div class="merchant-heading">
+        <div><p class="eyebrow">Trading day</p><h1>@n.Day.ToString("dddd, d MMMM yyyy")</h1></div>
+        <span class="badge @n.Tone">@n.Summary</span>
+    </div>
+    <dl class="merchant-meta">
+        <div><dt>Brand</dt><dd>@Model.Brand.Name</dd></div>
+        <div><dt>Store</dt><dd>@n.Store.Name</dd></div>
+    </dl>
+</section>
+<partial name="_Breakdown" model="Model.Breakdown" />
+<div class="night-columns">
+<section class="merchant-panel">
+    <div class="panel-heading">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>
+        <h2>Fourth delivery</h2><span>@n.Receipts.Length @(n.Receipts.Length == 1 ? "record" : "records")</span>
+    </div>
+@if(n.Receipts.Length == 0){<div class="panel-empty"><strong>No dispatch recorded</strong><p>There is no entry in the dispatch ledger for this store and trading day.</p></div>}
+@foreach(var r in n.Receipts){<section class="card"><strong>@NightLabels.Receipt(r)</strong><p>@r.Name · @r.Rows rows · Site @r.Site</p>
+<p>Dispatch claimed: @NightLabels.Time(r.Claimed) · Outcome: @(r.Outcome is DateTime dt ? NightLabels.Time(dt) : "Not recorded")</p>
+<a asp-action="Dispatch" asp-all-route-data="@Model.History.Routes" asp-route-id="@r.Id">View orders and items →</a></section>}
+</section>
+<section class="merchant-panel">
+    <div class="panel-heading">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v5h5M3 9a9 9 0 1 1 0 6m9-8v5l3 2"/></svg>
+        <h2>Worker history</h2><span>@n.Runs.Length @(n.Runs.Length == 1 ? "run" : "runs")</span>
+    </div>
+@if(n.Runs.Length == 0){<div class="panel-empty"><strong>No nightly run recorded</strong><p>One-off deliveries appear separately under Fourth delivery.</p></div>}
+else {<div class="scroll"><table><thead><tr><th>Recorded (UK)</th><th>Result</th><th>Rows</th></tr></thead><tbody>@foreach(var r in n.Runs){<tr><td>@NightLabels.Time(r.At)</td><td>@NightLabels.Run(r.Status)</td><td>@r.Rows</td></tr>}</tbody></table></div>}
+</section>
+</div>

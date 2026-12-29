@@ -1,0 +1,25 @@
+a.portal-whatsapp {
+    position: fixed;
+    right: max(20px, env(safe-area-inset-right));
+    bottom: max(20px, env(safe-area-inset-bottom));
+    z-index: 990;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 12px 18px;
+    border-radius: 32px;
+    background: #09694b;
+    color: #fff;
+    font: 600 14px/1.25 system-ui,sans-serif;
+    text-decoration: none;
+    box-shadow: 0 5px 20px #10263b25;
+}
+a.portal-whatsapp:hover { color: white; background: #08563e; }
+a.portal-whatsapp:focus-visible { outline: 3px solid #2067db; outline-offset: 3px; }
+@media (max-width: 1250px) {
+    a.portal-whatsapp { padding: 11px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .portal-whatsapp span { display: none; }
+    body:has(.portal-whatsapp) { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+}
+@media print { a.portal-whatsapp { display: none; } }

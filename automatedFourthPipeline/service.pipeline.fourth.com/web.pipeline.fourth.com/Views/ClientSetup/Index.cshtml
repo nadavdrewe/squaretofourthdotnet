@@ -5,7 +5,8 @@
 }
 
 <div class="page-header">
-    <h3 class="page-title">Client setup</h3>
+    <h1 class="page-title">Client setup</h1>
+    <div class="sf-actions">
     @if (Model.IsPlatformAdmin)
     {
         <a class="btn btn-primary" asp-controller="Brands" asp-action="Create">Add client</a>
@@ -17,6 +18,7 @@
     {
         <a class="btn btn-outline-secondary" asp-controller="Access" asp-action="ChangePassword">Change password</a>
     }
+    </div>
 </div>
 @if (TempData["Success"] != null)
 {
@@ -26,7 +28,11 @@
 {
     <div class="alert alert-success">@ViewData["OAuthStatus"]</div>
 }
-<div class="row">
+@if (Model.Clients.Count > 0)
+{
+    <partial name="_FindRecords" model="@("Search clients, Square businesses or contacts")" />
+}
+<div class="row sf-clients">
     @if (Model.Clients.Count == 0)
     {
         <div class="col-12"><div class="card"><div class="card-body">No clients have been added. Create a client, then return here to connect Square.</div></div></div>
@@ -36,7 +42,7 @@
         var linked = client.SquareConnections.FirstOrDefault(x => x.Active && !string.IsNullOrWhiteSpace(x.MerchantId));
         var seller = linked == null ? null : await Sellers.NameAsync(client.BrandId, linked.Environment, linked.MerchantId, Context.RequestAborted);
         var sharedCount = linked == null ? 0 : Model.Clients.Count(c => c.Active && c.SquareConnections.Any(x => x.Active && x.Environment == linked.Environment && x.MerchantId == linked.MerchantId));
-        <div class="col-lg-6 grid-margin stretch-card">
+        <div class="col-xl-6 grid-margin stretch-card" data-record="@($"{client.BrandName} {seller} {client.PortalContact}")">
             <div class="card" id="integration-@client.BrandId">
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start">
@@ -44,10 +50,14 @@
                             <small>Square business</small>
                             <h4 class="mb-1">@(seller ?? (linked == null ? "No verified Square seller" : "Business name unavailable"))</h4>
                             <div>Portal integration: <strong>@client.BrandName</strong></div>
-                            @if (linked != null) { <div>@linked.Environment · Consent started @linked.ConsentStartedUtc.ToString("dd MMM yyyy HH:mm") UTC</div> }
+                            @if (linked != null) { <div>@linked.Environment @if (linked.ConsentStartedUtc != default) { <span>· Consent started @linked.ConsentStartedUtc.ToString("dd MMM yyyy HH:mm") UTC</span> }</div> }
                             <div>Portal contact: @(client.PortalContact ?? "Not set")</div>
                             @if (sharedCount > 1) { <div class="badge badge-info">Same Square seller · @sharedCount integrations</div> }
-                            <p class="text-muted mb-3">@client.StoreCount configured store(s)</p>
+                            <p class="text-muted mb-3">@client.StoreCount configured @(client.StoreCount == 1 ? "store" : "stores")</p>
+                            @if (Model.IsPlatformAdmin && client.Active && client.StoreCount > 0)
+                            {
+                                <a asp-controller="NightlySales" asp-action="Index" asp-route-brandId="@client.BrandId">View nightly sales →</a>
+                            }
                         </div>
                         <span class="badge badge-@(client.Active ? "success" : "secondary")">Portal setup @(client.Active ? "active" : "inactive")</span>
                     </div>
@@ -59,7 +69,7 @@
                     else
                     {
                         <div class="table-responsive">
-                            <table class="table table-sm">
+                            <table class="table table-sm sf-connections">
                                 <thead><tr><th>Environment</th><th>Status</th><th>Merchant</th><th></th></tr></thead>
                                 <tbody>
                                 @foreach (var connection in client.SquareConnections)
